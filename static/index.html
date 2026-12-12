@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#071418">
+  <meta name="description" content="XportPRO — Digital Logistics Service Provider Connectivity & Collaboration Platform for Indian MSME exporters.">
+  <title>XportPRO | MSME Export Logistics Collaboration</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="preload" as="font" href="/static/assets/fonts/manrope-latin.woff2" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/static/styles.css?v=38">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/static/app.js?v=38" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#dashboard" aria-label="XportPRO home">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 36 36"><circle cx="12" cy="12" r="5"/><circle cx="24" cy="12" r="5"/><circle cx="12" cy="24" r="5"/><circle cx="24" cy="24" r="5"/></svg></span>
+      <span>xportpro<span class="brand-light"> / msme logistics</span></span>
+    </a>
+    <button class="menu-toggle" id="menuToggle" aria-expanded="false" aria-controls="primaryNav" aria-label="Open navigation"><span></span><span></span></button>
+    <nav id="primaryNav" class="primary-nav" aria-label="Main navigation">
+      <a class="nav-link active" href="#dashboard" data-nav-scope="exporter">Dashboard</a>
+      <a class="nav-link" href="#providers" data-nav-scope="exporter">Providers</a>
+      <a class="nav-link" href="#workspace" data-nav-scope="exporter">Workspace</a>
+      <a class="nav-link" href="#partner-view" data-nav-scope="partner">Partner View</a>
+      <a class="nav-link" href="#integrations" data-nav-scope="exporter">Integrations</a>
+      <a class="nav-link" href="#monitoring">Observability</a>
+    </nav>
+    <div class="topbar-actions">
+      <div class="role-switch" role="group" aria-label="Workspace role">
+        <button type="button" class="role-btn active" data-role="exporter">Exporter</button>
+        <button type="button" class="role-btn" data-role="partner">Partner</button>
+      </div>
+      <a class="alert-bell" href="#workspace-alerts" id="alertBellBtn" aria-label="Active alerts">
+        <svg class="icon-inline" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a4 4 0 0 0-4 4v2.6L2.7 11h10.6L12 8.6V6a4 4 0 0 0-4-4zM6.5 12.5a1.5 1.5 0 0 0 3 0"/></svg>
+        <span id="alertBellCount" class="alert-count">0</span>
+      </a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="dashboard" data-role-scope="exporter" aria-labelledby="heroTitle">
+      <div class="hero-image" aria-hidden="true"></div>
+      <div class="hero-shade" aria-hidden="true"></div>
+      <div class="hero-grid" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+
+      <div class="hero-copy">
+        <div class="runtime-pill">
+          <i class="status-dot" id="statusDot"></i>
+          <span id="runtimeLabel">Connecting to XportPRO services</span>
+          <b id="modeLabel">CHECKING MODE</b>
+        </div>
+        <h1 id="heroTitle">One workspace for<br>every <em>export shipment.</em></h1>
+        <p class="hero-description">Discover verified Indian logistics partners, raise digital service requests, match providers with Groq AI, and coordinate tasks, documents, milestones, and alerts in one shipment hub.</p>
+
+        <aside id="firstRunGuide" class="first-run-guide" hidden aria-label="Getting started guide">
+          <div class="first-run-head">
+            <strong>Quick Start · How XportPRO works</strong>
+            <button type="button" id="dismissFirstRunBtn" class="quiet-button">Dismiss</button>
+          </div>
+          <ol class="first-run-steps">
+            <li><b>1. Find partners:</b> Discover verified forwarders/CHAs below or submit this RFQ for smart matching.</li>
+            <li><b>2. Assign tasks and share documents:</b> Compare quotes, assign tasks, and upload versioned docs in the hub.</li>
+            <li><b>3. Track and fix risks:</b> Monitor the 8-step timeline, check cut-offs, and resolve document flags.</li>
+          </ol>
+        </aside>
+
+        <form id="shipmentRfqForm" class="analyzer-form">
+          <div class="form-heading">
+            <div>
+              <h2>Create Shipment &amp; Request Service</h2>
+            </div>
+            <span class="form-index">EXPORTER · RFQ + AI MATCH</span>
+          </div>
+          <div class="form-grid">
+            <label class="field">
+              <span>Exporter / Company Name</span>
+              <input name="exporter_name" required maxlength="120" value="Kaveri Weaves MSME" placeholder="e.g. Kaveri Weaves MSME">
+            </label>
+            <label class="field">
+              <span>Service Needed (RFQ)</span>
+              <select name="category" required>
+                <option value="freight_forwarder">Freight Forwarder</option>
+                <option value="customs_broker">Customs Broker (CHA)</option>
+                <option value="transporter">Container Transporter</option>
+                <option value="shipping_line">Shipping Line</option>
+                <option value="warehouse">Export Warehouse / CFS</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Origin Port / ICD</span>
+              <select name="origin_port" required>
+                <option value="Nhava Sheva">Nhava Sheva (JNPT)</option>
+                <option value="Mundra">Mundra Port</option>
+                <option value="Chennai">Chennai Port</option>
+                <option value="ICD Tughlakabad">ICD Tughlakabad</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Destination Port</span>
+              <select name="destination_port" required>
+                <option value="Dubai">Dubai (Jebel Ali)</option>
+                <option value="Rotterdam">Rotterdam (EU)</option>
+                <option value="Newark">Newark (USA)</option>
+                <option value="Singapore">Singapore</option>
+                <option value="Felixstowe">Felixstowe (UK)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Cargo Type</span>
+              <select name="cargo_type" required>
+                <option value="Textiles">Textiles &amp; Apparel</option>
+                <option value="Machinery">Engineering &amp; Machinery</option>
+                <option value="Ceramics">Ceramics &amp; Tiles</option>
+                <option value="Pharma">Pharmaceuticals</option>
+                <option value="Auto Parts">Auto Components</option>
+                <option value="General FCL">General FCL</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Containers / Volume</span>
+              <input name="container_count" required value="2 x 40ft FCL" placeholder="e.g. 2 x 40ft FCL">
+            </label>
+            <label class="field field-wide">
+              <span>Service Notes / Cut-off Requirements</span>
+              <textarea name="notes" rows="2" placeholder="Need gate-in before VGM cut-off, palletized cargo, customs filing..."></textarea>
+            </label>
+          </div>
+          <div class="form-footer">
+            <label class="chaos-toggle"><input type="checkbox" name="chaos" id="chaosToggle"><span class="switch"></span><span>Simulate slow matching (Grafana alert)</span></label>
+            <button id="createMatchBtn" class="analyze-button" type="submit">
+              <span id="createMatchText">Create Shipment &amp; Match AI</span>
+              <svg class="icon-inline button-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M5 4h7v7"/></svg>
+            </button>
+          </div>
+          <div id="rfqError" class="form-error" role="alert" hidden></div>
+        </form>
+      </div>
+
+      <aside class="dashboard-side">
+        <div class="side-card">
+          <div class="side-card-head">
+            <h3>Active Shipments</h3>
+            <span id="shipmentCountBadge" class="meta-chip">0 shipments</span>
+          </div>
+          <div id="shipmentSelectorList" class="shipment-list"></div>
+        </div>
+        <div class="side-card">
+          <div class="side-card-head">
+            <h3>Active Exception Alerts</h3>
+            <span id="dashAlertBadge" class="meta-chip alert">0 open</span>
+          </div>
+          <div id="dashAlertsList" class="mini-alerts-list"></div>
+        </div>
+      </aside>
+    </section>
+
+    <section id="impactSection" class="workbench-section impact-section" data-role-scope="exporter" aria-labelledby="impactTitle">
+      <div class="section-head">
+        <div>
+          <h2 id="impactTitle">📊 Impact</h2>
+          <p>Live workspace metrics showing how XportPRO prevents missed cut-offs and fragmented coordination.</p>
+        </div>
+        <span class="meta-chip warn">Demo Data</span>
+      </div>
+      <div id="impactGrid" class="impact-grid">
+        <div class="impact-card"><small>CUT-OFFS CAUGHT</small><strong id="impactCutoffs">—</strong><span>Approaching &amp; missed alerts</span></div>
+        <div class="impact-card"><small>ALERTS RESOLVED</small><strong id="impactResolved">—</strong><span>Acknowledged or auto-cleared</span></div>
+        <div class="impact-card"><small>MESSAGES SENT</small><strong id="impactMessages">—</strong><span>In-workspace thread messages</span></div>
+        <div class="impact-card"><small>DOCUMENTS VERSIONED</small><strong id="impactDocsVersioned">—</strong><span>Vault documents at v2+</span></div>
+      </div>
+    </section>
+
+    <section id="matchResultsSection" class="results-section" data-role-scope="exporter" aria-live="polite">
+      <div class="section-head">
+        <div>
+          <h2>Recommended Partners</h2>
+          <p>Ranked by trade-lane overlap, cargo fit, service category, rating, and port proximity (Groq one-line reasoning with rule-based fallback).</p>
+        </div>
+        <span id="matchMetaChip" class="meta-chip">Seeded Top 3</span>
+      </div>
+      <div id="matchCardsGrid" class="match-cards-grid"></div>
+    </section>
+
+    <section id="providers" class="workbench-section" data-role-scope="exporter" aria-labelledby="providersTitle">
+      <div class="section-head">
+        <div>
+          <h2 id="providersTitle">Verified Logistics Provider Directory</h2>
+          <p>Discover freight forwarders, customs brokers, transporters, shipping lines, and warehouses across Indian export lanes.</p>
+        </div>
+      </div>
+      <div class="filter-bar">
+        <label class="field">
+          <span>Category</span>
+          <select id="filterCategory">
+            <option value="all">All Categories</option>
+            <option value="freight_forwarder">Freight Forwarders</option>
+            <option value="customs_broker">Customs Brokers (CHA)</option>
+            <option value="transporter">Transporters</option>
+            <option value="shipping_line">Shipping Lines</option>
+            <option value="warehouse">Warehouses / CFS</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Trade Lane / Port</span>
+          <input id="filterLane" placeholder="e.g. Nhava Sheva, Dubai, Mundra">
+        </label>
+        <label class="field">
+          <span>Cargo Type</span>
+          <input id="filterCargo" placeholder="e.g. Textiles, Machinery, Ceramics">
+        </label>
+      </div>
+      <div id="providerDirectoryGrid" class="provider-grid"></div>
+      <div id="verifiedDetailPanel" class="verified-panel" hidden role="dialog" aria-labelledby="verifiedPanelTitle">
+        <div class="verified-panel-head">
+          <div>
+            <span class="meta-chip ok">Verified Compliance Record</span>
+            <h3 id="verifiedPanelTitle">Provider Verification</h3>
+          </div>
+          <button type="button" id="closeVerifiedPanel" class="quiet-button">Close</button>
+        </div>
+        <div id="verifiedPanelBody" class="verified-kv-grid"></div>
+      </div>
+    </section>
+
+    <section id="workspace" class="results-section" data-role-scope="exporter" aria-labelledby="workspaceTitle">
+      <div class="section-head">
+        <div>
+          <h2 id="workspaceTitle">Shipment Workspace Hub</h2>
+          <p id="workspaceSubtitle">Select a shipment above to coordinate milestones, tasks, documents, messages, and exception alerts.</p>
+        </div>
+        <div class="workspace-header-right">
+          <div class="workspace-badges" id="workspaceHeaderBadges"></div>
+          <div class="export-actions">
+            <button type="button" id="exportSummaryBtn" class="quiet-button">Export summary (PDF)</button>
+            <button type="button" id="exportCsvBtn" class="quiet-button">CSV</button>
+          </div>
+        </div>
+      </div>
+      <div id="workspaceRiskBox" class="risk-summary-box" hidden aria-live="polite">
+        <div class="risk-summary-head">
+          <span id="workspaceRiskBadge" class="risk-badge amber">RISK · --/100</span>
+          <span id="workspaceRiskSummary" class="muted-note">Rule-based shipment risk evaluation</span>
+        </div>
+        <ul id="workspaceRiskCauses" class="risk-causes-list"></ul>
+      </div>
+
+      <article id="shipmentHealthCard" class="health-card" aria-live="polite">
+        <div class="health-head">
+          <div class="health-title-group">
+            <span id="healthStatusBadge" class="health-badge amber">--/100 - Checking</span>
+            <div>
+              <h3>❤️ Health Status</h3>
+              <p id="healthCountdown" class="health-countdown">⏰ Checking next cut-off…</p>
+            </div>
+          </div>
+          <div class="health-actions-bar">
+            <button type="button" id="copyTrackingLinkBtn" class="quiet-button big-action">🔗 Copy Tracking Link</button>
+            <button type="button" id="simTime6Btn" class="analyze-button big-action">⏩ Simulate Time Passing (+6h)</button>
+            <button type="button" id="simTime12Btn" class="quiet-button big-action">+12h</button>
+          </div>
+        </div>
+        <div id="healthDemoNotice" class="muted-note" hidden></div>
+        <div id="healthCausesList" class="stack-list"></div>
+        <details class="show-more-toggle">
+          <summary>Show more options</summary>
+          <div class="show-more-body">
+            <a id="openTrackingLink" class="quiet-button" href="#workspace" target="_blank" rel="noopener">Open Buyer Tracking Page</a>
+            <button type="button" id="escalateNowBtn" class="quiet-button">Run Auto-Escalation Now</button>
+          </div>
+        </details>
+      </article>
+
+      <section id="trackingPanel" class="tracking-panel" aria-labelledby="trackingTitle">
+        <div class="tracking-heading">
+          <div>
+            <h3 id="trackingTitle">8-Stage Milestone Timeline &amp; Live Route</h3>
+            <p class="muted-note" id="workspaceCutoffs">VGM / SI / ETD cut-offs</p>
+          </div>
+          <span id="trackingStatus" class="tracking-status">Loaded</span>
+        </div>
+        <div id="milestoneTimelineSteps" class="milestone-steps" role="group" aria-label="8-stage export milestones"></div>
+        <div id="tracking-map" role="img" aria-label="Dark route map from origin port in India to destination port"></div>
+        <p id="trackingError" class="form-error" role="alert" hidden></p>
+        <details class="show-more-toggle" style="margin-top:12px">
+          <summary>Show more milestone history</summary>
+          <div id="milestoneHistoryList" class="milestone-history"></div>
+        </details>
+      </section>
+
+      <div class="ws-panel" id="workspace-quotes" style="margin-bottom:18px">
+        <div class="ws-panel-head">
+          <h3>RFQ Quotes (Side-by-Side Comparison)</h3>
+          <span class="meta-chip" id="quoteCountChip">0 quotes</span>
+        </div>
+        <div id="quotesRecommendationBox" class="quote-rec-box" hidden></div>
+        <div id="quotesComparisonGrid" class="quotes-grid"></div>
+      </div>
+
+      <div class="workspace-grid" style="margin-bottom:18px">
+        <article class="ws-panel" id="workspace-assistant">
+          <div class="ws-panel-head">
+            <h3>AI Shipment Assistant</h3>
+            <span class="meta-chip">Grounded in live facts</span>
+          </div>
+          <div class="chip-row" id="assistantChips">
+            <button type="button" class="prompt-chip" data-q="Why is my shipment delayed?">Why delayed?</button>
+            <button type="button" class="prompt-chip" data-q="What is pending?">What is pending?</button>
+            <button type="button" class="prompt-chip" data-q="Which document is missing?">Missing docs?</button>
+            <button type="button" class="prompt-chip" data-q="When is the next cut-off?">Next cut-off?</button>
+          </div>
+          <div id="assistantChatList" class="message-thread"></div>
+          <form id="assistantChatForm" class="inline-chat-form">
+            <input id="assistantChatInput" name="message" required placeholder="Ask about delays, pending tasks, docs, or cut-offs...">
+            <button type="submit" class="analyze-button" id="assistantSendBtn">Ask</button>
+          </form>
+        </article>
+
+        <article class="ws-panel" id="workspace-doc-check">
+          <div class="ws-panel-head">
+            <h3>Document Check</h3>
+            <button type="button" id="runDocCheckBtn" class="quiet-button">Run check</button>
+          </div>
+          <div id="docCheckList" class="stack-list"></div>
+        </article>
+      </div>
+
+      <div class="workspace-grid">
+        <article class="ws-panel" id="workspace-tasks">
+          <div class="ws-panel-head">
+            <h3>Collaborative Task Board</h3>
+            <span class="meta-chip" id="taskCountChip">0 tasks</span>
+          </div>
+          <form id="assignTaskForm" class="compact-form">
+            <input name="title" required placeholder="Task title (e.g. File Shipping Bill)">
+            <select name="provider_id" id="taskProviderSelect" required></select>
+            <input name="due_at" value="2026-12-16 14:00 IST" placeholder="Due cut-off">
+            <button type="submit" class="quiet-button">Assign Task</button>
+          </form>
+          <div id="taskBoardList" class="stack-list"></div>
+        </article>
+
+        <article class="ws-panel" id="workspace-docs">
+          <div class="ws-panel-head">
+            <h3>Document Vault (Versioned &amp; Audited)</h3>
+            <span class="meta-chip" id="docCountChip">0 docs</span>
+          </div>
+          <form id="uploadDocForm" class="compact-form">
+            <select name="doc_type" required>
+              <option value="invoice">Commercial Invoice</option>
+              <option value="packing_list">Packing List</option>
+              <option value="shipping_instructions">Shipping Instructions (SI)</option>
+              <option value="shipping_bill">Shipping Bill</option>
+              <option value="transport_doc">Transport / LR Doc</option>
+            </select>
+            <input name="filename" placeholder="Filename (auto-filled if file picked)">
+            <select name="access_level">
+              <option value="shared_with_assigned_partners">Shared with Assigned Partners</option>
+              <option value="exporter_only">Exporter Only</option>
+            </select>
+            <input type="file" name="file" id="vaultFileInput">
+            <button type="submit" class="quiet-button">Upload / New Version</button>
+          </form>
+          <div id="documentVaultList" class="stack-list"></div>
+        </article>
+
+        <article class="ws-panel" id="workspace-messages">
+          <div class="ws-panel-head">
+            <h3>Shipment Message Thread</h3>
+            <span class="meta-chip" id="msgCountChip">0 messages</span>
+          </div>
+          <div id="messageThreadList" class="message-thread"></div>
+          <form id="postMessageForm" class="inline-chat-form">
+            <input name="body" required placeholder="Message partners on this shipment...">
+            <label class="query-check"><input type="checkbox" name="is_query"> Query</label>
+            <button type="submit" class="quiet-button">Send</button>
+          </form>
+        </article>
+
+        <article class="ws-panel" id="workspace-alerts">
+          <div class="ws-panel-head">
+            <h3>Exceptions &amp; Alerts</h3>
+            <button type="button" id="runExceptionCheckBtn" class="quiet-button">Auto-Check Cut-offs &amp; Docs</button>
+          </div>
+          <form id="simulateAlertForm" class="compact-form">
+            <select name="trigger_type">
+              <option value="customs_hold">Customs Hold</option>
+              <option value="vessel_delay">Vessel Delay</option>
+              <option value="cutoff_missed">Missed VGM / SI Cut-off</option>
+              <option value="rate_change">Freight Rate Change</option>
+            </select>
+            <input name="message" required placeholder="Alert details (e.g. Vessel delayed by 24h at JNPT)">
+            <button type="submit" class="quiet-button">Trigger Alert</button>
+          </form>
+          <div id="shipmentAlertsList" class="stack-list"></div>
+        </article>
+      </div>
+      <section id="rulesPanel" class="ws-panel rules-panel" style="margin-top:18px" aria-label="Active Compliance Rules">
+        <div class="ws-panel-head">
+          <h3>Active Rules (<code>rules.json</code> · Read-Only)</h3>
+          <span id="rulesSourceChip" class="meta-chip">Loaded</span>
+        </div>
+        <div id="rulesPanelBody" class="rules-grid">
+          <span class="muted-note">Loading configured rules…</span>
+        </div>
+      </section>
+      <details class="show-more-toggle" style="margin-top:14px">
+        <summary>Show more · Partner &amp; Document Audit Log (<span id="auditCountChip">0 events</span>)</summary>
+        <div class="ws-panel" id="workspace-audit" style="margin-top:10px">
+          <div id="workspaceAuditList" class="stack-list"></div>
+        </div>
+      </details>
+    </section>
+
+    <section id="partner-view" class="workbench-section" data-role-scope="partner" hidden aria-labelledby="partnerViewTitle">
+      <div id="partnerBanner" class="partner-banner" role="status">
+        <strong>Partner view of shipment XPT-2026-104 (simulated)</strong>
+        <span>Scoped to your assigned shipments, tasks, milestones, queries, and shared documents.</span>
+      </div>
+      <div class="section-head">
+        <div>
+          <h2 id="partnerViewTitle" data-i18n="title">Logistics Partner Collaboration Desk</h2>
+          <p data-i18n="subtitle">View your assigned shipments and tasks, update milestones, raise queries, and upload documents into the shared vault.</p>
+        </div>
+        <div class="partner-head-controls">
+          <div class="lang-toggle" id="partnerLangToggle" role="group" aria-label="Language switch">
+            <button type="button" class="lang-switch-btn active" data-lang="en">English</button>
+            <button type="button" class="lang-switch-btn" data-lang="hi">हिन्दी</button>
+          </div>
+          <label class="field partner-picker">
+            <span data-i18n="active_partner">Active Partner Account</span>
+            <select id="partnerIdentitySelect"></select>
+          </label>
+        </div>
+      </div>
+      <div class="workspace-grid">
+        <article class="ws-panel">
+          <div class="ws-panel-head">
+            <h3 data-i18n="assigned_shipments">My Assigned Shipments</h3>
+            <span id="partnerShipmentCount" class="meta-chip">0 shipments</span>
+          </div>
+          <div id="partnerShipmentsList" class="stack-list"></div>
+        </article>
+        <article class="ws-panel">
+          <div class="ws-panel-head">
+            <h3 data-i18n="my_tasks">My Tasks</h3>
+            <span id="partnerTaskCount" class="meta-chip">0 tasks</span>
+          </div>
+          <div id="partnerTasksList" class="stack-list"></div>
+        </article>
+        <article class="ws-panel">
+          <div class="ws-panel-head">
+            <h3 data-i18n="milestone_update">Milestone Update</h3>
+          </div>
+          <form id="partnerMilestoneForm" class="compact-form">
+            <select name="shipment_id" id="partnerShipmentSelect" required></select>
+            <select name="status" id="partnerMilestoneStatusSelect">
+              <option value="Pickup" data-i18n-ms="Pickup">Pickup</option>
+              <option value="Gate-In" data-i18n-ms="Gate-In">Gate-In</option>
+              <option value="VGM Done" data-i18n-ms="VGM Done">VGM Done</option>
+              <option value="Shipping Bill Filed" data-i18n-ms="Shipping Bill Filed">Shipping Bill Filed</option>
+              <option value="LEO Granted" data-i18n-ms="LEO Granted">LEO Granted</option>
+              <option value="Loaded" data-i18n-ms="Loaded">Loaded</option>
+              <option value="Sailed" data-i18n-ms="Sailed" selected>Sailed</option>
+              <option value="Arrived" data-i18n-ms="Arrived">Arrived</option>
+            </select>
+            <input name="location" required placeholder="Current port / checkpoint (e.g. JNPT Berth 3)">
+            <input name="note" required placeholder="Milestone note or query">
+            <label class="query-check"><input type="checkbox" name="raise_query"> <span data-i18n="raise_query_label">Also post as Query in shipment thread</span></label>
+            <button type="submit" class="analyze-button" data-i18n="btn_submit_milestone">Submit Milestone Update</button>
+          </form>
+        </article>
+        <article class="ws-panel">
+          <div class="ws-panel-head">
+            <h3 data-i18n="query_message">Query / Message</h3>
+            <span id="partnerMsgCount" class="meta-chip">0 messages</span>
+          </div>
+          <div id="partnerMessagesList" class="message-thread"></div>
+          <form id="partnerMessageForm" class="inline-chat-form">
+            <input name="body" required placeholder="Send update or raise query to exporter...">
+            <label class="query-check"><input type="checkbox" name="is_query" checked> <span data-i18n="query_label">Query</span></label>
+            <button type="submit" class="quiet-button" data-i18n="btn_send">Send</button>
+          </form>
+        </article>
+        <article class="ws-panel">
+          <div class="ws-panel-head">
+            <h3 data-i18n="doc_upload_title">Document Upload &amp; Shared Vault</h3>
+            <span id="partnerSharedDocCount" class="meta-chip">0 shared</span>
+          </div>
+          <form id="partnerDocForm" class="compact-form">
+            <select name="shipment_id" id="partnerDocShipmentSelect" required></select>
+            <select name="doc_type" id="partnerDocTypeSelect" required>
+              <option value="shipping_bill" data-i18n-doc="shipping_bill">Shipping Bill</option>
+              <option value="shipping_instructions" data-i18n-doc="shipping_instructions">Shipping Instructions (SI)</option>
+              <option value="transport_doc" data-i18n-doc="transport_doc">Transport / LR / BL Doc</option>
+              <option value="invoice" data-i18n-doc="invoice">Commercial Invoice</option>
+              <option value="packing_list" data-i18n-doc="packing_list">Packing List</option>
+            </select>
+            <input type="file" name="file" id="partnerDocFileInput">
+            <input name="filename" placeholder="Filename (auto-filled if file picked)">
+            <button type="submit" class="quiet-button" data-i18n="btn_upload_doc">Upload Partner Document</button>
+          </form>
+          <span id="partnerDocResult" class="muted-note"></span>
+          <div id="partnerSharedDocsList" class="stack-list"></div>
+        </article>
+        <article class="ws-panel">
+          <div class="ws-panel-head">
+            <h3 data-i18n="audit_trail">My Audit Trail</h3>
+            <span id="partnerAuditCount" class="meta-chip">0 events</span>
+          </div>
+          <div id="partnerAuditList" class="stack-list"></div>
+        </article>
+        <article class="ws-panel">
+          <div class="ws-panel-head">
+            <h3 data-i18n="submit_quote_title">Submit Quote for Assigned Shipment</h3>
+            <span id="partnerOwnQuoteCount" class="meta-chip">0 submitted</span>
+          </div>
+          <form id="partnerQuoteForm" class="compact-form">
+            <select name="shipment_id" id="partnerQuoteShipmentSelect" required></select>
+            <div class="quote-inputs-row">
+              <input name="price" type="number" step="0.01" min="1" required placeholder="Price (e.g. 1420)">
+              <select name="currency">
+                <option value="USD">USD</option>
+                <option value="INR">INR</option>
+                <option value="EUR">EUR</option>
+              </select>
+              <input name="transit_days" type="number" min="1" required placeholder="Transit days">
+              <input name="validity_days" type="number" min="1" value="7" required placeholder="Validity days">
+            </div>
+            <input name="notes" placeholder="Service inclusions / terms">
+            <button type="submit" class="quiet-button" data-i18n="btn_submit_quote">Submit My Quote</button>
+          </form>
+          <span id="partnerQuoteResult" class="muted-note"></span>
+          <div id="partnerOwnQuotesList" class="stack-list"></div>
+        </article>
+      </div>
+    </section>
+
+    <section id="integrations" class="source-section" data-role-scope="exporter" aria-labelledby="integrationsTitle">
+      <div class="section-head">
+        <div>
+          <h2 id="integrationsTitle">API &amp; Non-API Partner Connectivity</h2>
+          <p>Partners connect via real-time API push, CSV/Excel batch import, or zero-login magic links.</p>
+        </div>
+      </div>
+      <div id="integrationCardsGrid" class="integration-grid"></div>
+      <div class="workspace-grid" style="margin-top:20px">
+        <article class="ws-panel">
+          <div class="ws-panel-head">
+            <h3>(a) API Push Simulator (<code>POST /api/provider/update</code>)</h3>
+          </div>
+          <form id="apiPushForm" class="compact-form">
+            <select name="provider_id" id="apiPushProviderSelect"></select>
+            <select name="shipment_id" id="apiPushShipmentSelect"></select>
+            <select name="status">
+              <option value="Pickup">Pickup</option>
+              <option value="Gate-In">Gate-In</option>
+              <option value="VGM Done">VGM Done</option>
+              <option value="Shipping Bill Filed">Shipping Bill Filed</option>
+              <option value="LEO Granted">LEO Granted</option>
+              <option value="Loaded">Loaded</option>
+              <option value="Sailed" selected>Sailed</option>
+              <option value="Arrived">Arrived</option>
+            </select>
+            <input name="location" value="Nhava Sheva Terminal" required>
+            <input name="note" value="EDI Gate-In &amp; VGM confirmed via API webhook" required>
+            <button type="submit" class="quiet-button">Send API Push</button>
+          </form>
+          <div id="apiPushResult" class="muted-note" style="margin-top:10px"></div>
+        </article>
+        <article class="ws-panel">
+          <div class="ws-panel-head">
+            <h3>(b) CSV / Excel Import (<code>POST /api/provider/import</code>)</h3>
+          </div>
+          <form id="csvImportForm" class="compact-form">
+            <select name="provider_id" id="csvProviderSelect"></select>
+            <input type="file" name="file" id="csvImportFile" accept=".csv,.xlsx" required>
+            <button type="submit" class="quiet-button">Import CSV / Excel Updates</button>
+          </form>
+          <p class="muted-note" style="margin-top:8px">Columns: <code>shipment_id,status,location,note</code> (supports <code>XPT-2026-104</code>).</p>
+          <div id="csvImportResult" class="muted-note" style="margin-top:8px"></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="monitor-section" id="monitoring">
+      <div class="section-head">
+        <div>
+          <h2>Observability · Traces, Metrics &amp; AI Cost</h2>
+          <p>Every Groq match, milestone update, CSV/API import, and alert trigger emits an OpenTelemetry span exported to Grafana Cloud.</p>
+        </div>
+      </div>
+      <div class="monitor-layout">
+        <div class="monitor-intro">
+          <div class="monitor-state"><i class="status-dot" id="telemetryDot"></i><span id="telemetryLabel">Checking telemetry configuration</span></div>
+          <p>Tracks real request latency, Groq token usage, estimated USD cost, and error counters across XportPRO workflows.</p>
+          <a id="grafanaLink" class="text-link" href="#monitoring" hidden target="_blank" rel="noopener">Open configured Grafana dashboard</a>
+          <span id="grafanaUnavailable" class="muted-note">Grafana dashboard URL is not configured.</span>
+        </div>
+        <div class="live-measurements" id="liveMeasurements">
+          <div class="measurement"><small>LAST AI MATCH LATENCY</small><strong>-</strong><span>Run Smart Match</span></div>
+          <div class="measurement"><small>MODEL TOKENS</small><strong>-</strong><span>Groq prompt + completion</span></div>
+          <div class="measurement"><small>ESTIMATED MODEL COST</small><strong>-</strong><span>Per-request estimate</span></div>
+        </div>
+      </div>
+      <div id="traceList" class="trace-list"><span class="muted-note">Trigger Smart Matching, Milestones, Imports, or Alerts to inspect live OpenTelemetry spans.</span></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <a class="brand" href="#dashboard"><span class="brand-mark small-mark" aria-hidden="true"><svg viewBox="0 0 36 36"><circle cx="12" cy="12" r="5"/><circle cx="24" cy="12" r="5"/><circle cx="12" cy="24" r="5"/><circle cx="24" cy="24" r="5"/></svg></span><span>xportpro<span class="brand-light"> / ps 01 msme logistics</span></span></a>
+    <span>One shipment hub for Indian MSME exporters &amp; logistics partners</span>
+    <a href="#monitoring">Telemetry &amp; Traces</a>
+  </footer>
+</body>
+</html>

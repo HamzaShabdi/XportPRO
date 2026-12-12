@@ -1,0 +1,26 @@
+{
+  "required_documents": {
+    "default": ["invoice", "packing_list", "shipping_instructions", "shipping_bill"],
+    "UAE": ["invoice", "packing_list", "shipping_instructions", "shipping_bill"],
+    "Jebel Ali": ["invoice", "packing_list", "shipping_instructions", "shipping_bill"],
+    "Dubai": ["invoice", "packing_list", "shipping_instructions", "shipping_bill"],
+    "EU": ["invoice", "packing_list", "shipping_instructions", "shipping_bill", "certificate_of_origin"],
+    "Rotterdam": ["invoice", "packing_list", "shipping_instructions", "shipping_bill", "certificate_of_origin"],
+    "USA": ["invoice", "packing_list", "shipping_instructions", "shipping_bill"],
+    "Newark": ["invoice", "packing_list", "shipping_instructions", "shipping_bill"]
+  },
+  "cutoff_thresholds_hours": {
+    "amber": 24,
+    "red": 6
+  },
+  "milestones": [
+    "Pickup",
+    "Gate-In",
+    "VGM Done",
+    "Shipping Bill Filed",
+    "LEO Granted",
+    "Loaded",
+    "Sailed",
+    "Arrived"
+  ]
+}

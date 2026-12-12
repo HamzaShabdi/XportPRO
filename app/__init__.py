@@ -1,0 +1,1 @@
+"""Logithon application package."""

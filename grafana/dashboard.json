@@ -1,0 +1,238 @@
+{
+  "title": "XportPRO | AI & Logistics Observability",
+  "uid": "xportpro-ps01-observability",
+  "timezone": "browser",
+  "style": "dark",
+  "schemaVersion": 39,
+  "version": 2,
+  "refresh": "10s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "tags": ["xportpro", "opentelemetry", "groq", "ps01"],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "AI Matching Latency",
+      "description": "Average latency of Groq Smart Partner Matching (span.smart_match / /api/match) from logithon.ai.latency.ms.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-stoutantelope3406-prom"
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-stoutantelope3406-prom"
+          },
+          "expr": "avg by (stage) (rate(logithon_ai_latency_ms_milliseconds_sum{stage=\"span.smart_match\"}[5m]) / rate(logithon_ai_latency_ms_milliseconds_count{stage=\"span.smart_match\"}[5m]))",
+          "legendFormat": "{{stage}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-stoutantelope3406-prom"
+          },
+          "expr": "avg by (http_target) (rate(http_server_duration_milliseconds_sum{http_target=\"/api/match\"}[5m]) / rate(http_server_duration_milliseconds_count{http_target=\"/api/match\"}[5m]))",
+          "legendFormat": "HTTP {{http_target}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 1,
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 18,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Total AI Cost (USD)",
+      "description": "Cumulative estimated LLM cost from counter logithon.ai.cost.usd.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-stoutantelope3406-prom"
+      },
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-stoutantelope3406-prom"
+          },
+          "expr": "sum(increase(logithon_ai_cost_usd_USD_total[$__range])) or sum(increase(logithon_ai_cost_usd_total[$__range]))",
+          "legendFormat": "Estimated Cost"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 6,
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 0.05 },
+              { "color": "red", "value": 0.25 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      }
+    },
+    {
+      "id": 3,
+      "type": "bargauge",
+      "title": "Tokens Consumed",
+      "description": "Total AI input + output tokens per stage from counter logithon.ai.tokens.total.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-stoutantelope3406-prom"
+      },
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 0 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-stoutantelope3406-prom"
+          },
+          "expr": "sum by (stage) (increase(logithon_ai_tokens_total[$__range])) or sum by (stage) (increase(logithon_ai_tokens_tokens_total[$__range]))",
+          "legendFormat": "{{stage}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": { "mode": "palette-classic" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "showUnfilled": true
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Request Volume",
+      "description": "HTTP request rate per route from FastAPI OTel histogram http.server.duration.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-stoutantelope3406-prom"
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-stoutantelope3406-prom"
+          },
+          "expr": "sum by (http_method, http_target) (rate(http_server_duration_milliseconds_count[5m]))",
+          "legendFormat": "{{http_method}} {{http_target}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 45
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Recent Traces",
+      "description": "Recent distributed traces in Tempo for service ai-triage-agent.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "grafanacloud-stoutantelope3406-traces"
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "grafanacloud-stoutantelope3406-traces"
+          },
+          "queryType": "traceql",
+          "query": "{ resource.service.name = \"ai-triage-agent\" }",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "align": "auto", "inspect": true }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [{ "desc": true, "displayName": "Start time" }]
+      }
+    }
+  ]
+}
