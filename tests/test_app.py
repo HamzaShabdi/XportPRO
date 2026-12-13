@@ -1037,3 +1037,7 @@ def test_supabase_empty_table_health_and_vercel_config(monkeypatch):
     assert (root / "api" / "index.py").exists()
     from api.index import app as vercel_app
     assert vercel_app is main.app
+
+    # 5. Vercel read-only filesystem fallback uses /tmp SQLite path
+    monkeypatch.setenv("VERCEL", "1")
+    assert db._fallback_db_path().as_posix() == "/tmp/xportpro_local_fallback.db"

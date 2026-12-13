@@ -106,16 +106,20 @@ def check_db_connection() -> str:
         return "local_fallback"
 
 
-FALLBACK_DB_PATH = (
-    Path("/tmp/xportpro_local_fallback.db")
-    if os.getenv("VERCEL")
-    else Path(__file__).resolve().parent / "local_fallback.db"
-)
+def _fallback_db_path() -> Path:
+    return (
+        Path("/tmp/xportpro_local_fallback.db")
+        if os.environ.get("VERCEL")
+        else Path(__file__).resolve().parent / "local_fallback.db"
+    )
+
+
+FALLBACK_DB_PATH = _fallback_db_path()
 
 
 def _init_sqlite_fallback() -> None:
     try:
-        with sqlite3.connect(FALLBACK_DB_PATH) as conn:
+        with sqlite3.connect(_fallback_db_path()) as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS chat_logs (
@@ -935,7 +939,7 @@ def save_chat_log(user_id: str | None, prompt: str, response: str, cost_usd: flo
     }
     STORE["chat_logs"].append(entry)
     try:
-        with sqlite3.connect(FALLBACK_DB_PATH) as conn:
+        with sqlite3.connect(_fallback_db_path()) as conn:
             conn.execute(
                 "INSERT INTO chat_logs (user_id, prompt, response, cost_usd, created_at) VALUES (?, ?, ?, ?, ?)",
                 (entry["user_id"], entry["prompt"], entry["response"], entry["cost_usd"], entry["created_at"]),
