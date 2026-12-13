@@ -31,9 +31,11 @@ CHAT_SYSTEM_PROMPT = (
 _SHIPMENT_KEYWORDS = (
     "shipment", "delay", "delayed", "late", "pending", "doc", "docs", "document", "documents",
     "invoice", "packing", "shipping", "bill", "si", "vgm", "gate", "cut-off", "cutoff", "task",
-    "tasks", "acknowledge", "acknowledged", "partner", "milestone", "milestones", "pickup",
-    "loaded", "sailed", "arrived", "leo", "alert", "alerts", "risk", "status", "next",
-    "cargo", "etd", "quote", "quotes", "weight", "mismatch", "xpt",
+    "tasks", "acknowledge", "acknowledged", "partner", "stakeholder", "stakeholders",
+    "milestone", "milestones", "pickup", "loaded", "sailed", "arrived", "leo", "alert",
+    "alerts", "risk", "status", "next", "cargo", "etd", "eta", "quote", "quotes", "weight",
+    "mismatch", "xpt", "disruption", "playbook", "customs", "hold", "congestion",
+    "detention", "demurrage", "free", "plan", "timeline", "rate", "price", "expired", "validity",
 )
 
 
@@ -206,6 +208,9 @@ def get_shipment_context(shipment_id: str) -> dict[str, Any] | None:
             }
             for m in messages
         ],
+        "disruptions": db.list_disruptions(sid),
+        "reverse_plan": db.get_reverse_plan(sid),
+        "detention_demurrage": db.compute_detention_demurrage(sid),
         "effective_now_ist": effective_now.isoformat(),
     }
 
@@ -359,7 +364,7 @@ def check_shipment_documents(shipment_id: str) -> list[dict[str, Any]]:
                     "owner_role": "exporter",
                 })
 
-    # 4. Outdated version shared with partners while newer version is restricted
+    # 4. Outdated version shared with stakeholders while newer version is restricted
     for doc_type, versions in by_type.items():
         if len(versions) > 1:
             latest = versions[0]
@@ -370,8 +375,8 @@ def check_shipment_documents(shipment_id: str) -> list[dict[str, Any]]:
                     "severity": "amber",
                     "document": label,
                     "doc_type": doc_type,
-                    "problem": f"Outdated v{older_shared[0]['version']} is shared with partners while newer v{latest['version']} is exporter-only.",
-                    "suggested_fix": f"Share {label} v{latest['version']} with assigned partners.",
+                    "problem": f"Outdated v{older_shared[0]['version']} is shared with stakeholders while newer v{latest['version']} is exporter-only.",
+                    "suggested_fix": f"Share {label} v{latest['version']} with assigned stakeholders.",
                     "action_type": "message",
                     "owner_role": "exporter",
                 })
@@ -525,8 +530,77 @@ def compute_risk(context: dict[str, Any]) -> dict[str, Any]:
                 "text": f"Milestone '{shipment.get('current_stage')}' has not progressed for {stalled_h:.1f}h.",
                 "severity": "amber",
                 "owner": "partner",
-                "suggested_action": "Request milestone update from assigned partner",
+                "suggested_action": "Request milestone update from assigned stakeholder",
                 "evidence": [f"Last milestone: {last_ms['status']} at {last_ms['location']} ({stalled_h:.1f}h ago)"],
+            })
+
+    # 6. Item 1: Active disruption playbooks feed into risk causes
+    for dis in context.get("disruptions", []):
+        if dis.get("resolved"):
+            continue
+        sev = "red" if not dis.get("cutoffs_confirmed") else "amber"
+        action = (
+            "Confirm revised SI/VGM/Gate-In cut-offs in Disruption Playbook"
+            if not dis.get("cutoffs_confirmed")
+            else "Complete disruption action checklist or assign a backup stakeholder"
+        )
+        causes.append({
+            "id": f"risk-disruption-{dis['id']}",
+            "text": (
+                f"Disruption active ({dis['label']}, +{dis['delay_hours']}h): "
+                f"ETD shifted {dis['original_etd']} -> {dis['revised_etd']}."
+            ),
+            "severity": sev,
+            "owner": "exporter" if not dis.get("cutoffs_confirmed") else "partner",
+            "suggested_action": action,
+            "evidence": [f"Disruption {dis['label']}: {dis['message']}"],
+        })
+
+    # 7. Item 2: Overdue reverse-planned timeline steps (skip completed steps)
+    rev_plan = context.get("reverse_plan") or {}
+    if rev_plan.get("out_of_date"):
+        causes.append({
+            "id": "risk-plan-outdated",
+            "text": f"Reverse-planned timeline is out of date after ETD shift to {rev_plan.get('current_etd')}.",
+            "severity": "amber",
+            "owner": "exporter",
+            "suggested_action": "Recalculate reverse timeline from updated ETD",
+            "evidence": [f"Planned ETD {rev_plan.get('planned_etd')} != Current ETD {rev_plan.get('current_etd')}"],
+        })
+    for step in rev_plan.get("steps", []):
+        if step.get("overdue") and not step.get("completed"):
+            causes.append({
+                "id": f"risk-plan-overdue-{step['key']}",
+                "text": f"Reverse plan step '{step['label']}' is overdue (was due {step['due_at_ist']}).",
+                "severity": "red" if step["key"] in {"si_cutoff", "vgm", "shipping_bill", "leo"} else "amber",
+                "owner": step.get("owner_role", "partner"),
+                "suggested_action": f"Complete or assign '{step['label']}' immediately",
+                "evidence": [f"Reverse Plan: {step['label']} due {step['due_at_ist']}"],
+            })
+
+    # 8. Item 4: Detention & Demurrage Amber / Red clocks feed into risk causes
+    dd = context.get("detention_demurrage") or {}
+    for scope_key in ("origin", "destination"):
+        clk = dd.get(scope_key)
+        if not clk or not clk.get("started") or clk.get("status") == "green":
+            continue
+        if clk["status"] == "red":
+            causes.append({
+                "id": f"risk-dd-{scope_key}",
+                "text": f"{clk['label']} free detention/demurrage days used up ({abs(clk['free_days_left']):.1f}d overdue).",
+                "severity": "red",
+                "owner": "partner",
+                "suggested_action": "Expedite vessel departure / container release to stop D&D charges",
+                "evidence": [f"D&D {clk['label']}: started at {clk['start_milestone']} ({clk['started_at_ist']})"],
+            })
+        elif clk["status"] == "amber":
+            causes.append({
+                "id": f"risk-dd-{scope_key}",
+                "text": f"{clk['label']} has only {clk['free_days_left']:.1f} free detention/demurrage day(s) left.",
+                "severity": "amber",
+                "owner": "partner",
+                "suggested_action": "Prioritize container movement before free time expires",
+                "evidence": [f"D&D {clk['label']}: {clk['free_days_left']:.1f}d left of {clk['free_days_total']}d"],
             })
 
     score = 100
@@ -575,7 +649,7 @@ def _rule_based_chat_answer(question: str, context: dict[str, Any], risk: dict[s
         if not unacked:
             return f"All assigned tasks on {ship['number']} have been acknowledged.\n• Current stage: {ship['current_stage']}\n• Suggested action: Monitor upcoming milestones."
         bullets = "\n".join(f"• {t['owner']} has not acknowledged '{t['title']}' ({t['unacknowledged_for_hours']}h pending, due {t['due_date']})." for t in unacked)
-        return f"{len(unacked)} partner task(s) are awaiting acknowledgment on {ship['number']}.\n{bullets}\n• Suggested action: Nudge the partner or reassign the task."
+        return f"{len(unacked)} stakeholder task(s) are awaiting acknowledgment on {ship['number']}.\n{bullets}\n• Suggested action: Nudge the stakeholder or reassign the task."
 
     if "document" in q or "doc" in q or "missing" in q or "weight" in q or "mismatch" in q:
         doc_issues = check_shipment_documents(ship["id"])
@@ -672,6 +746,8 @@ async def answer_shipment_chat(shipment_id: str, message: str) -> dict[str, Any]
         ],
         "milestones": [{"status": m["status"], "location": m["location"]} for m in context["milestones"]],
         "open_alerts": context["open_alerts"],
+        "disruptions": context.get("disruptions", [])[:2],
+        "detention_demurrage": context.get("detention_demurrage"),
     }
 
     started = time.perf_counter()
@@ -726,9 +802,10 @@ async def compare_shipment_quotes(shipment_id: str) -> dict[str, Any] | None:
             "source": "rules",
         }
 
-    min_price = min(float(q["price"]) for q in quotes)
-    min_transit = min(int(q["transit_days"]) for q in quotes)
-    max_rating = max(float(q.get("provider_rating") or 0.0) for q in quotes)
+    active_pool = [q for q in quotes if q.get("validity_status") != "expired"] or quotes
+    min_price = min(float(q["price"]) for q in active_pool)
+    min_transit = min(int(q["transit_days"]) for q in active_pool)
+    max_rating = max(float(q.get("provider_rating") or 0.0) for q in active_pool)
 
     scored: list[dict[str, Any]] = []
     for q in quotes:
@@ -737,27 +814,29 @@ async def compare_shipment_quotes(shipment_id: str) -> dict[str, Any] | None:
         rating = float(q.get("provider_rating") or 4.5)
         bv_score = round((0.50 * (min_price / price) + 0.30 * (min_transit / transit) + 0.20 * (rating / 5.0)) * 100, 1)
         entry = dict(q)
-        entry["best_value_score"] = bv_score
+        entry["best_value_score"] = bv_score if q.get("validity_status") != "expired" else 0.0
         scored.append(entry)
 
-    cheapest = min(scored, key=lambda x: float(x["price"]))
-    fastest = min(scored, key=lambda x: (int(x["transit_days"]), float(x["price"])))
-    top_rated = max(scored, key=lambda x: (float(x.get("provider_rating") or 0), -float(x["price"])))
-    best_value = max(scored, key=lambda x: x["best_value_score"])
+    selectable = [q for q in scored if q.get("validity_status") != "expired"] or scored
+    cheapest = min(selectable, key=lambda x: float(x["price"]))
+    fastest = min(selectable, key=lambda x: (int(x["transit_days"]), float(x["price"])))
+    top_rated = max(selectable, key=lambda x: (float(x.get("provider_rating") or 0), -float(x["price"])))
+    best_value = max(selectable, key=lambda x: x["best_value_score"])
 
     prefer_fast = risk["status"] in {"red", "amber"}
     recommended = fastest if prefer_fast else best_value
 
     for entry in scored:
         tags: list[str] = []
-        if float(entry["price"]) == min_price:
-            tags.append("Cheapest")
-        if int(entry["transit_days"]) == min_transit:
-            tags.append("Fastest")
-        if float(entry.get("provider_rating") or 0.0) == max_rating:
-            tags.append("Top rated")
-        if entry["id"] == best_value["id"]:
-            tags.append("Best value")
+        if entry.get("validity_status") != "expired" or selectable is scored:
+            if float(entry["price"]) == min_price:
+                tags.append("Cheapest")
+            if int(entry["transit_days"]) == min_transit:
+                tags.append("Fastest")
+            if float(entry.get("provider_rating") or 0.0) == max_rating:
+                tags.append("Top rated")
+            if entry["id"] == best_value["id"]:
+                tags.append("Best value")
         entry["tags"] = tags
         entry["price_diff_vs_best_value"] = round(float(entry["price"]) - float(best_value["price"]), 2)
         entry["days_diff_vs_best_value"] = int(entry["transit_days"]) - int(best_value["transit_days"])
@@ -781,7 +860,7 @@ async def compare_shipment_quotes(shipment_id: str) -> dict[str, Any] | None:
         context["shipment"]["id"],
         "quotes",
         risk["status"],
-        ",".join(f"{q['id']}:{q['price']}:{q['transit_days']}" for q in scored),
+        ",".join(f"{q['id']}:{q['price']}:{q['transit_days']}:{q.get('version', 1)}:{q.get('validity_status', 'valid')}" for q in scored),
     )
     cached = _cache_get(cache_key)
     if cached:
@@ -847,9 +926,50 @@ async def compare_shipment_quotes(shipment_id: str) -> dict[str, Any] | None:
             "best_value_id": best_value["id"],
             "recommended_id": recommended["id"],
             "quotes": scored,
+            "quote_history": db.list_quote_history(context["shipment"]["id"]),
             "recommendation": rec_text,
             "source": source,
             "latency_ms": latency,
         }
         _cache_set(cache_key, result)
         return result
+
+
+async def summarize_disruption(
+    shipment_ref: str,
+    alert_type: str,
+    delay_hours: int,
+    message: str,
+    original_etd: str,
+    revised_etd: str,
+) -> tuple[str, str]:
+    """Optional 8s Groq summary of a shipment disruption with deterministic rule fallback."""
+    label = alert_type.replace("_", " ").title()
+    rule_summary = (
+        f"{label} adds +{delay_hours}h delay to {shipment_ref} (ETD {original_etd} -> {revised_etd}). "
+        "Review and confirm shifted cut-offs, execute the stakeholder checklist, or assign a backup stakeholder."
+    )
+    payload = {
+        "shipment": shipment_ref,
+        "alert_type": label,
+        "delay_hours": delay_hours,
+        "original_etd": original_etd,
+        "revised_etd": revised_etd,
+        "note": message,
+    }
+    try:
+        sys_prompt = (
+            "You summarize a logistics disruption for an MSME exporter in 2 short plain-English sentences. "
+            "Use ONLY the provided JSON fields."
+        )
+        text, in_tok, out_tok, cost = await _call_groq_short(
+            sys_prompt, json.dumps(payload, ensure_ascii=False), "span.disruption_playbook"
+        )
+        if text:
+            if in_tok + out_tok:
+                telemetry["tokens"].add(in_tok + out_tok, {"stage": "span.disruption_playbook"})
+            telemetry["cost"].add(cost, {"stage": "span.disruption_playbook"})
+            return text, "ai"
+    except Exception as exc:
+        logger.debug("Disruption summary fell back to rules (%s).", type(exc).__name__)
+    return rule_summary, "rules"

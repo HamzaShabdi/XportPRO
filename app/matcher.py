@@ -187,7 +187,7 @@ async def match_providers_for_request(
         ranked: list[dict[str, Any]] = []
 
         system_prompt = (
-            "You are XportPRO's partner matching assistant for Indian MSME exporters. "
+            "You are XportPRO's stakeholder matching assistant for Indian MSME exporters. "
             "Given pre-scored verified candidates, pick up to 3 provider_ids strictly from the supplied list "
             "and write a crisp ONE-LINE reason referencing their trade lane, cargo fit, rating, or proximity. "
             "NEVER invent a provider_id or quote. Return ONLY valid JSON:\n"

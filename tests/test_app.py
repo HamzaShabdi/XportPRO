@@ -82,7 +82,7 @@ def test_seed_data_verified_badges_and_chronological_messages():
 
     page = client.get("/")
     assert page.status_code == 200
-    assert "Recommended Partners" in page.text
+    assert "Recommended Stakeholders" in page.text
     assert 'id="chaosToggle"' in page.text
     assert 'id="verifiedDetailPanel"' in page.text
     assert "unpkg.com/leaflet@1.9.4/dist/leaflet.css" in page.text
@@ -429,9 +429,11 @@ def test_partner_only_tasks_milestones_queries_and_scoping():
         "shipment_id": "ship-xpt-104", "doc_type": "shipping_bill", "filename": "x.pdf", "access_level": "exporter_only",
     }).status_code == 403
 
-    # Partner banner present in UI
+    # Stakeholder banner present in UI
     page = client.get("/")
-    assert "Partner view of shipment XPT-2026-104 (simulated)" in page.text
+    assert "Stakeholder view of shipment XPT-2026-104 (simulated)" in page.text
+    assert "Stakeholder View" in page.text
+    assert client.get("/stakeholder/tok-deccan-05").status_code == 200
 
 
 def test_alert_logic_approaching_missed_and_autoclear():
@@ -503,7 +505,7 @@ def test_auto_escalation_notifies_posts_and_audits():
     assert res.status_code == 200
     body = res.json()
     assert body["escalated"] is True
-    assert "Partner Escalation" in body["partner_notification"]["title"]
+    assert "Stakeholder Escalation" in body["partner_notification"]["title"]
     assert body["exporter_notification"]["severity"] == "critical"
     assert "[ESCALATION" in body["thread_message"]["body"]
     actions = {a["action"] for a in body["audit_events"]}
@@ -780,3 +782,200 @@ def test_i18n_hindi_partner_page_and_first_run_guide():
     assert 'id="exportSummaryBtn"' in index_html
     assert 'id="rulesPanel"' in index_html
     assert 'id="partnerLangToggle"' in index_html
+    assert 'id="workspace-reverse-plan"' in index_html
+    assert 'id="workspace-detention"' in index_html
+
+
+def test_disruption_playbook_workflow_with_ai_fallback(monkeypatch):
+    exp_headers = {"X-Actor-Role": "exporter"}
+    monkeypatch.setattr(assistant, "_get_groq_client", lambda: (_ for _ in ()).throw(TimeoutError("Groq offline")))
+
+    # Non-exporter cannot trigger playbook
+    assert client.post("/api/shipments/ship-xpt-104/disruption-playbook", headers={"X-Actor-Role": "partner", "X-Provider-Id": "prov-cb-01"}, json={
+        "alert_type": "vessel_delay", "delay_hours": 24, "message": "Feeder vessel delayed",
+    }).status_code == 403
+
+    ship_before = client.get("/api/shipments/ship-xpt-104", headers=exp_headers).json()["shipment"]
+    orig_si = ship_before["si_cutoff"]
+
+    res = client.post("/api/shipments/ship-xpt-104/disruption-playbook", headers=exp_headers, json={
+        "alert_type": "vessel_delay",
+        "delay_hours": 24,
+        "message": "MV Gulf Star berth congestion at JNPT (+24h)",
+    })
+    assert res.status_code == 200
+    body = res.json()
+    pb = body["playbook"]
+    assert pb["summary_source"] == "rules"
+    assert pb["original_etd"] != pb["revised_etd"]
+    assert pb["original_eta"] != pb["revised_eta"]
+    assert len(pb["actions"]) >= 3
+    assert 1 <= len(pb["backup_suggestions"]) <= 3
+    assert all(b["directory_suggestion"] is True for b in pb["backup_suggestions"])
+    assert pb["cutoffs_confirmed"] is False
+
+    # Reverse plan detects ETD shift immediately
+    assert body["reverse_plan"]["out_of_date"] is True
+
+    # Cut-offs are proposed before saving — SI unchanged until confirmed
+    assert body["shipment"]["si_cutoff"] == orig_si
+    confirm = client.post(
+        f"/api/shipments/ship-xpt-104/disruption-playbook/{pb['id']}/confirm-cutoffs",
+        headers=exp_headers,
+        json={
+            "si_cutoff": pb["proposed_cutoffs"]["proposed_si"],
+            "vgm_cutoff": pb["proposed_cutoffs"]["proposed_vgm"],
+            "gate_in_cutoff": pb["proposed_cutoffs"]["proposed_gate_in"],
+        },
+    )
+    assert confirm.status_code == 200
+    assert confirm.json()["playbook"]["cutoffs_confirmed"] is True
+    assert confirm.json()["shipment"]["si_cutoff"] == pb["proposed_cutoffs"]["proposed_si"]
+
+    # Assigned partners notified, audit & thread updated, buyer tracking link shows delay note only
+    msgs = client.get("/api/messages", params={"shipment_id": "ship-xpt-104"}).json()["messages"]
+    assert any("Disruption Playbook" in m["sender_name"] for m in msgs)
+    audits = client.get("/api/audit-logs", params={"shipment_id": "ship-xpt-104"}).json()["audit_logs"]
+    assert any(a["action"] == "disruption_playbook_triggered" for a in audits)
+
+    track_html = client.get(f"/track/{ship_before['tracking_token']}").text
+    assert "Schedule Advisory" in track_html
+    assert "1480" not in track_html
+
+    # Risk causes include the active disruption
+    risk = client.get("/api/shipments/ship-xpt-104/risk", headers=exp_headers).json()
+    assert any("Disruption active" in c["text"] for c in risk["causes"])
+
+    # Customs Hold playbook uses rule-based ICEGATE / CHA steps
+    hold = client.post("/api/shipments/ship-xpt-104/disruption-playbook", headers=exp_headers, json={
+        "alert_type": "customs_hold", "delay_hours": 12, "message": "RMS query raised",
+    }).json()["playbook"]
+    assert any("cha" in a["step"].lower() for a in hold["actions"])
+
+
+def test_reverse_planned_timeline_task_creation_and_recalculate():
+    exp_headers = {"X-Actor-Role": "exporter"}
+
+    # Shipment departing in 30h -> steps >30h before ETD (documents_ready -42h, etc.) are overdue!
+    ship = client.post("/api/shipments", headers=exp_headers, json={
+        "exporter_name": "Reverse Plan MSME",
+        "origin_port": "Nhava Sheva",
+        "destination_port": "Jebel Ali",
+        "cargo_type": "Textiles",
+        "etd_cutoff": db._cutoff_str(30),
+        "vgm_cutoff": db._cutoff_str(12),
+        "si_cutoff": db._cutoff_str(6),
+    }).json()["shipment"]
+
+    plan_res = client.get(f"/api/shipments/{ship['id']}/reverse-plan", headers=exp_headers)
+    assert plan_res.status_code == 200
+    plan = plan_res.json()
+    assert plan["out_of_date"] is False
+    steps_by_key = {s["key"]: s for s in plan["steps"]}
+    assert steps_by_key["factory_pickup"]["completed"] is True  # Pickup milestone seeded by create_shipment
+    assert steps_by_key["documents_ready"]["overdue"] is True
+    assert all("IST" in s["due_at_ist"] and s["owner_role"] in {"exporter", "partner"} for s in plan["steps"])
+
+    # Overdue reverse plan steps feed compute_risk
+    risk = client.get(f"/api/shipments/{ship['id']}/risk", headers=exp_headers).json()
+    assert any("Reverse plan step" in c["text"] for c in risk["causes"])
+
+    # Create tasks from plan skips completed steps (factory_pickup) and skips existing tasks on repeat call
+    created = client.post(f"/api/shipments/{ship['id']}/reverse-plan/create-tasks", headers=exp_headers).json()
+    assert len(created["created_tasks"]) == 6
+    assert any("Factory Pickup" in s for s in created["skipped_steps"])
+
+    repeat = client.post(f"/api/shipments/{ship['id']}/reverse-plan/create-tasks", headers=exp_headers).json()
+    assert len(repeat["created_tasks"]) == 0
+    assert len(repeat["skipped_steps"]) == 7
+
+    # Shifting ETD triggers out_of_date; Recalculate brings plan back in sync
+    client.post(f"/api/shipments/{ship['id']}/disruption-playbook", headers=exp_headers, json={
+        "alert_type": "vessel_delay", "delay_hours": 24, "message": "ETD shifted +24h",
+    })
+    stale = client.get(f"/api/shipments/{ship['id']}/reverse-plan", headers=exp_headers).json()
+    assert stale["out_of_date"] is True
+
+    recalc = client.post(f"/api/shipments/{ship['id']}/reverse-plan/recalculate", headers=exp_headers).json()
+    assert recalc["out_of_date"] is False
+
+
+def test_quote_validity_expired_blocking_and_rate_change():
+    exp_headers = {"X-Actor-Role": "exporter"}
+
+    # Check seeded quote validity statuses on ship-xpt-104
+    quotes = client.get("/api/quotes", headers=exp_headers, params={"shipment_id": "ship-xpt-104"}).json()["quotes"]
+    by_id = {q["id"]: q for q in quotes}
+    assert by_id["quote-104-1"]["validity_status"] == "valid"
+    assert by_id["quote-104-3"]["validity_status"] == "expiring_soon"
+
+    # Expired quote cannot be selected (returns 400)
+    past_iso = (db.datetime.now(db.IST) - db.timedelta(hours=5)).isoformat()
+    exp_q = client.post("/api/quotes", headers=exp_headers, json={
+        "shipment_id": "ship-xpt-104",
+        "provider_id": "prov-sl-01",
+        "price": 1250,
+        "currency": "USD",
+        "transit_days": 5,
+        "validity_days": 1,
+        "expires_at": past_iso,
+    }).json()["quote"]
+    assert exp_q["validity_status"] == "expired"
+    blocked = client.post(f"/api/quotes/{exp_q['id']}/select", headers=exp_headers)
+    assert blocked.status_code == 400
+    assert "expired" in blocked.json()["detail"].lower()
+
+    # Rate change on unselected quote archives v1, creates v2 with price diff, triggers alert, and re-runs comparison tags
+    rc = client.post("/api/quotes/quote-104-1/rate-change", headers=exp_headers, json={"new_price": 1320})
+    assert rc.status_code == 200
+    rc_body = rc.json()
+    assert rc_body["previous_quote"]["is_latest"] is False
+    assert rc_body["new_quote"]["version"] == 2
+    assert rc_body["price_diff_amount"] == -160.0
+    assert rc_body["notification"]["trigger_type"] == "rate_change"
+
+    cmp = client.get("/api/shipments/ship-xpt-104/quotes/compare", headers=exp_headers).json()
+    assert cmp["cheapest_id"] == rc_body["new_quote"]["id"]
+    assert len(cmp["quote_history"]) >= 1
+
+    # Select v2 quote, then simulate partner changing rate -> selected shipment price must NOT change silently!
+    assert client.post(f"/api/quotes/{rc_body['new_quote']['id']}/select", headers=exp_headers).status_code == 200
+    partner_hdrs = {"X-Actor-Role": "partner", "X-Provider-Id": "prov-ff-01"}
+    rc_sel = client.post(f"/api/quotes/{rc_body['new_quote']['id']}/rate-change", headers=partner_hdrs, json={"new_price": 1490})
+    assert rc_sel.status_code == 200
+    rc_sel_body = rc_sel.json()
+    assert rc_sel_body["was_selected"] is True
+    assert rc_sel_body["new_quote"]["pending_exporter_approval"] is True
+    assert rc_sel_body["notification"]["severity"] == "critical"
+    ship_now = client.get("/api/shipments/ship-xpt-104", headers=exp_headers).json()["shipment"]
+    assert ship_now["selected_price"] == 1320.0  # Unchanged until exporter confirms
+
+
+def test_detention_demurrage_countdown_and_simulated_time():
+    exp_headers = {"X-Actor-Role": "exporter"}
+
+    # Origin Gate-In already happened -12h on ship-xpt-104; default 5 free days -> ~4.5d left (green)
+    dd_init = client.get("/api/shipments/ship-xpt-104/detention", headers=exp_headers).json()
+    assert dd_init["origin"]["started"] is True
+    assert dd_init["origin"]["status"] == "green"
+    assert dd_init["destination"]["started"] is False
+
+    # Lower origin_free_days to 2 + set optional daily charge estimate -> triggers Amber (<=2 days) + alert + risk cause
+    dd_amber = client.patch("/api/shipments/ship-xpt-104/detention-settings", headers=exp_headers, json={
+        "origin_free_days": 2,
+        "origin_daily_charge_estimate": 150,
+    }).json()
+    assert dd_amber["origin"]["status"] == "amber"
+    assert dd_amber["origin"]["free_days_left"] <= 2.0
+
+    notifs = client.get("/api/notifications", headers=exp_headers, params={"shipment_id": "ship-xpt-104"}).json()["notifications"]
+    assert any(n["trigger_type"] == "detention_alert" for n in notifs)
+    risk_amber = client.get("/api/shipments/ship-xpt-104/risk", headers=exp_headers).json()
+    assert any("detention/demurrage" in c["text"].lower() for c in risk_amber["causes"])
+
+    # Simulate +48h passing -> free time used up -> Red + accrued estimate computed
+    client.post("/api/shipments/ship-xpt-104/simulate-time", headers=exp_headers, json={"hours": 48})
+    dd_red = client.get("/api/shipments/ship-xpt-104/detention", headers=exp_headers).json()
+    assert dd_red["origin"]["status"] == "red"
+    assert dd_red["origin"]["free_days_left"] < 0
+    assert dd_red["origin"]["estimated_accrued"] > 0

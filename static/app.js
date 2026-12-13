@@ -308,7 +308,7 @@
     const grid = $("providerDirectoryGrid");
     if (!grid) return;
     if (!state.providers.length) {
-      grid.innerHTML = '<p class="muted-note">No providers match these filters. Clear lane or cargo filters to see all partners.</p>';
+      grid.innerHTML = '<p class="muted-note">No providers match these filters. Clear lane or cargo filters to see all stakeholders.</p>';
       return;
     }
     grid.innerHTML = state.providers.map((p) => {
@@ -353,7 +353,7 @@
     const grid = $("matchCardsGrid");
     if (!grid) return;
     if (!matches || !matches.length) {
-      grid.innerHTML = '<p class="muted-note">Submit a Shipment &amp; RFQ above to generate AI-ranked partner recommendations.</p>';
+      grid.innerHTML = '<p class="muted-note">Submit a Shipment &amp; RFQ above to generate AI-ranked stakeholder recommendations.</p>';
       return;
     }
     grid.innerHTML = matches.map((m) => {
@@ -512,7 +512,7 @@
           <span class="meta-chip ${c.severity === "red" ? "alert" : "warn"}">${esc(c.severity.toUpperCase())} · ${esc(c.owner)}</span>
         </div>
         <div class="list-card-actions">
-          <button type="button" class="health-act-btn big-action" data-act="nudge" data-idx="${idx}">Nudge Partner</button>
+          <button type="button" class="health-act-btn big-action" data-act="nudge" data-idx="${idx}">Nudge Stakeholder</button>
           <button type="button" class="health-act-btn big-action" data-act="request_doc" data-idx="${idx}">Request Document</button>
           <button type="button" class="health-act-btn big-action" data-act="reassign" data-idx="${idx}">Reassign Task</button>
         </div>
@@ -531,7 +531,7 @@
               shipment_id: shipmentId,
               trigger_type: "unacknowledged_task",
               severity: cause.severity === "red" ? "critical" : "warning",
-              title: "Exporter Nudge Sent to Partner",
+              title: "Exporter Nudge Sent to Stakeholder",
               message: `Action requested: ${cause.text}`,
             }),
           });
@@ -568,7 +568,8 @@
     const s = ws.shipment;
     $("workspaceTitle").textContent = `${s.reference_code} · ${s.origin_port} → ${s.destination_port}`;
     $("workspaceSubtitle").textContent = `${s.exporter_name} · ${s.cargo_type} (${s.container_count})`;
-    $("workspaceCutoffs").textContent = `SI Cut-off: ${s.si_cutoff} · VGM Cut-off: ${s.vgm_cutoff} · ETD: ${s.etd_cutoff}`;
+    const revNote = s.revised_etd_cutoff ? ` (Orig ETD: ${s.original_etd_cutoff} -> Rev: ${s.revised_etd_cutoff})` : "";
+    $("workspaceCutoffs").textContent = `SI Cut-off: ${s.si_cutoff} · VGM Cut-off: ${s.vgm_cutoff} · ETD: ${s.etd_cutoff}${revNote}`;
 
     const awardedProvider = s.selected_provider_id
       ? (state.providers.find((p) => p.id === s.selected_provider_id)?.name || s.selected_provider_id)
@@ -595,6 +596,9 @@
     }
 
     renderMilestoneTimeline(s.status, ws.milestones);
+    renderReversePlan(ws.reverse_plan);
+    renderDetentionDemurrage(ws.detention_demurrage);
+    renderDisruptions(ws.disruptions || []);
     renderTasks(ws.tasks);
     renderDocuments(ws.documents);
     renderMessages(ws.messages);
@@ -603,13 +607,192 @@
     renderAssistantChat(s.id);
     await Promise.all([
       loadRiskBox(s.id),
-      loadQuotesComparison(s.id, ws.quotes || []),
+      loadQuotesComparison(s.id, ws.quotes || [], ws.quote_history || []),
       loadDocumentCheck(s.id),
       loadHealthCard(s.id),
       loadImpact(),
       loadTracking(s.destination_port, s.id),
       loadPartnerPortal(),
     ]);
+  }
+
+  function renderReversePlan(plan) {
+    const list = $("reversePlanList");
+    const banner = $("reversePlanOutdatedBanner");
+    if (!list) return;
+    if (banner) banner.hidden = !(plan && plan.out_of_date);
+    const steps = plan?.steps || [];
+    if (!steps.length) {
+      list.innerHTML = '<span class="muted-note">No reverse plan generated yet.</span>';
+      return;
+    }
+    list.innerHTML = steps.map((st) => {
+      const chipCls = st.completed ? "ok" : st.overdue ? "alert" : st.has_task ? "" : "warn";
+      const chipLabel = st.completed ? "Done ✓" : st.overdue ? "Overdue" : st.has_task ? "Task Assigned" : "Pending";
+      return `
+        <div class="list-card">
+          <div class="list-card-top">
+            <strong>${esc(st.label)}</strong>
+            <span class="meta-chip ${chipCls}">${esc(chipLabel)}</span>
+          </div>
+          <span class="muted-note">Due: ${esc(st.due_at_ist)} · Owner role: <b>${esc(st.owner_role === "partner" ? "stakeholder" : st.owner_role)}</b>${st.task_owner ? ` · Stakeholder: ${esc(st.task_owner)}` : ""}</span>
+        </div>`;
+    }).join("");
+  }
+
+  function renderDetentionDemurrage(dd) {
+    const list = $("detentionClocksList");
+    const badge = $("ddOverallBadge");
+    if (!list || !dd) return;
+    if (badge) {
+      badge.className = `meta-chip ${dd.overall_status === "red" ? "alert" : dd.overall_status === "amber" ? "warn" : "ok"}`;
+      badge.textContent = dd.overall_status.toUpperCase();
+    }
+    if ($("ddOriginFreeInput")) $("ddOriginFreeInput").value = dd.origin?.free_days_total ?? 5;
+    if ($("ddDestFreeInput")) $("ddDestFreeInput").value = dd.destination?.free_days_total ?? 7;
+    if ($("ddOriginChargeInput") && dd.origin?.daily_charge_estimate != null) $("ddOriginChargeInput").value = dd.origin.daily_charge_estimate;
+    if ($("ddDestChargeInput") && dd.destination?.daily_charge_estimate != null) $("ddDestChargeInput").value = dd.destination.daily_charge_estimate;
+
+    const clocks = [dd.origin, dd.destination].filter(Boolean);
+    list.innerHTML = `<div class="dd-card-grid">${clocks.map((c) => {
+      const cls = !c.started ? "" : c.status === "red" ? "alert" : c.status === "amber" ? "warn" : "ok";
+      const stLabel = !c.started ? `Starts at ${c.start_milestone}` : `${c.status.toUpperCase()} · ${c.free_days_left >= 0 ? `${fmt(c.free_days_left, 1)}d left` : `${fmt(Math.abs(c.free_days_left), 1)}d over`}`;
+      const estLine = c.daily_charge_estimate != null
+        ? `Estimate rate: ${esc(c.currency)} ${fmt(c.daily_charge_estimate, 0)}/day (estimate)${c.estimated_accrued > 0 ? ` · Est. accrued: ${esc(c.currency)} ${fmt(c.estimated_accrued, 0)}` : ""}`
+        : "Optional daily charge estimate not set";
+      return `
+        <div class="list-card">
+          <div class="list-card-top">
+            <strong>${esc(c.label)}</strong>
+            <span class="meta-chip ${cls}">${esc(stLabel)}</span>
+          </div>
+          <span class="muted-note">Free days: ${c.free_days_total}d · ${c.started ? `Started at ${esc(c.started_at_ist)} (${c.start_milestone})` : `Waiting for ${esc(c.start_milestone)} milestone`}</span>
+          <span class="muted-note">${estLine}</span>
+        </div>`;
+    }).join("")}</div>`;
+  }
+
+  function renderDisruptions(disruptions) {
+    const panel = $("disruptionPlaybookPanel");
+    if (!panel) return;
+    if (!disruptions || !disruptions.length) {
+      panel.hidden = true;
+      panel.innerHTML = "";
+      return;
+    }
+    const pb = disruptions[0];
+    const sid = state.activeShipmentId;
+    const c = pb.proposed_cutoffs || {};
+    const srcTag = pb.summary_source === "ai" ? '<span class="meta-chip ok">AI summary</span>' : '<span class="meta-chip warn">Rule-based</span>';
+    panel.hidden = false;
+    panel.innerHTML = `
+      <div class="ws-panel-head">
+        <h3>🚨 Disruption Playbook · ${esc(pb.label)} (+${pb.delay_hours}h)</h3>
+        <div style="display:flex;gap:8px;align-items:center">
+          ${srcTag}
+          <span class="meta-chip ${pb.cutoffs_confirmed ? "ok" : "alert"}">${pb.cutoffs_confirmed ? "Cut-offs Confirmed ✓" : "Cut-offs Pending Confirmation"}</span>
+        </div>
+      </div>
+      <div class="quote-rec-box">${esc(pb.summary)}</div>
+      <div class="playbook-grid">
+        <div class="list-card">
+          <strong>Original vs Revised Schedule (IST)</strong>
+          <span class="muted-note">Original ETD: ${esc(pb.original_etd)} -> <b>Revised ETD: ${esc(pb.revised_etd)}</b></span>
+          <span class="muted-note">Original ETA: ${esc(pb.original_eta)} -> <b>Revised ETA: ${esc(pb.revised_eta)}</b></span>
+          <span class="muted-note">Buyer Tracking Link Advisory updated (delay only; zero costs/docs exposed).</span>
+          <span class="muted-note">Notified assigned stakeholders: ${esc((pb.notified_partners || []).join(", ") || "All assigned stakeholders")}</span>
+        </div>
+        <form id="confirmCutoffsForm" class="list-card" data-pbid="${esc(pb.id)}">
+          <strong>Proposed Shifted Cut-offs (Edit &amp; Confirm before saving)</strong>
+          <label class="muted-note">Proposed SI Cut-off (was ${esc(c.original_si || "-")})
+            <input name="si_cutoff" value="${esc(c.confirmed_si || c.proposed_si || "")}" required>
+          </label>
+          <label class="muted-note">Proposed VGM Cut-off (was ${esc(c.original_vgm || "-")})
+            <input name="vgm_cutoff" value="${esc(c.confirmed_vgm || c.proposed_vgm || "")}" required>
+          </label>
+          <label class="muted-note">Proposed Gate-In Cut-off (was ${esc(c.original_gate_in || "-")})
+            <input name="gate_in_cutoff" value="${esc(c.confirmed_gate_in || c.proposed_gate_in || "")}" required>
+          </label>
+          <button type="submit" class="analyze-button">Confirm &amp; Save Shifted Cut-offs</button>
+        </form>
+      </div>
+      <div class="playbook-grid">
+        <div class="stack-list">
+          <strong>Rule-Based Action Checklist</strong>
+          ${(pb.actions || []).map((a, idx) => `
+            <div class="list-card">
+              <div class="list-card-top">
+                <span>${esc(a.step)}</span>
+                <span class="meta-chip">${esc(a.owner_role === "partner" ? "stakeholder" : a.owner_role)}</span>
+              </div>
+              <div class="list-card-actions">
+                <button type="button" class="pb-task-btn" data-idx="${idx}">Create Task</button>
+                <button type="button" class="pb-msg-btn" data-idx="${idx}">Post in Thread</button>
+              </div>
+            </div>`).join("")}
+        </div>
+        <div class="stack-list">
+          <strong>Directory Suggestions · Backup Providers (Ranked by Match Score)</strong>
+          ${(pb.backup_suggestions || []).map((b) => `
+            <div class="list-card">
+              <div class="list-card-top">
+                <strong>${esc(b.provider_name)}</strong>
+                <span class="meta-chip ok">Score ${b.score}/100 · Directory suggestion</span>
+              </div>
+              <span class="muted-note">${esc(b.category.replace("_", " "))} · ${esc(b.city)} · ★ ${fmt(b.rating, 1)}</span>
+              <span class="muted-note">${esc(b.reason)}</span>
+              <div class="list-card-actions">
+                <button type="button" class="pb-backup-btn" data-pid="${esc(b.provider_id)}" data-pname="${esc(b.provider_name)}">Assign as backup</button>
+              </div>
+            </div>`).join("") || '<span class="muted-note">No alternate directory providers matched.</span>'}
+        </div>
+      </div>`;
+
+    $("confirmCutoffsForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = Object.fromEntries(new FormData(e.target).entries());
+      await api(`/api/shipments/${encodeURIComponent(sid)}/disruption-playbook/${encodeURIComponent(pb.id)}/confirm-cutoffs`, {
+        method: "POST",
+        roleOverride: "exporter",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(fd),
+      });
+      await loadWorkspace(sid);
+    });
+
+    panel.querySelectorAll(".pb-task-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const act = pb.actions[Number(btn.dataset.idx)];
+        const fallbackProv = state.providers.find((p) => p.category === act.provider_category) || state.providers[0];
+        if (!fallbackProv) return;
+        await assignTaskToShipment(fallbackProv.id, `[Playbook] ${act.step}`);
+      });
+    });
+
+    panel.querySelectorAll(".pb-msg-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const act = pb.actions[Number(btn.dataset.idx)];
+        await api("/api/messages", {
+          method: "POST",
+          roleOverride: "exporter",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            shipment_id: sid,
+            sender_role: "exporter",
+            sender_name: state.workspace?.shipment?.exporter_name || "Exporter",
+            body: `[Disruption Action · ${pb.label}] (${act.owner_role}): ${act.step}`,
+            is_query: false,
+          }),
+        });
+        await loadWorkspace(sid);
+      });
+    });
+
+    panel.querySelectorAll(".pb-backup-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await assignTaskToShipment(btn.dataset.pid, `Backup ${pb.label} support · ${btn.dataset.pname}`);
+      });
+    });
   }
 
   function renderAssistantChat(shipmentId) {
@@ -726,7 +909,7 @@
     }
   }
 
-  async function loadQuotesComparison(shipmentId, fallbackQuotes = []) {
+  async function loadQuotesComparison(shipmentId, fallbackQuotes = [], quoteHistory = []) {
     const recBox = $("quotesRecommendationBox");
     try {
       const cmp = await api(`/api/shipments/${encodeURIComponent(shipmentId)}/quotes/compare`, { roleOverride: "exporter" });
@@ -745,10 +928,10 @@
           recBox.hidden = true;
         }
       }
-      renderQuotes(cmp.quotes?.length ? cmp.quotes : fallbackQuotes);
+      renderQuotes(cmp.quotes?.length ? cmp.quotes : fallbackQuotes, cmp.quote_history || quoteHistory);
     } catch {
       if (recBox) recBox.hidden = true;
-      renderQuotes(fallbackQuotes);
+      renderQuotes(fallbackQuotes, quoteHistory);
     }
   }
 
@@ -890,7 +1073,7 @@
     }
   }
 
-  function renderQuotes(quotes) {
+  function renderQuotes(quotes, history = []) {
     $("quoteCountChip").textContent = `${quotes.length} quote${quotes.length === 1 ? "" : "s"}`;
     const grid = $("quotesComparisonGrid");
     if (!grid) return;
@@ -898,43 +1081,101 @@
       grid.innerHTML = '<span class="muted-note">No quotes received yet.</span>';
       return;
     }
-    const minPrice = Math.min(...quotes.map((q) => Number(q.price)));
-    const minTransit = Math.min(...quotes.map((q) => Number(q.transit_days)));
-    const maxRating = Math.max(...quotes.map((q) => Number(q.provider_rating || 0)));
+    const selectableQuotes = quotes.filter((q) => q.validity_status !== "expired");
+    const tagPool = selectableQuotes.length ? selectableQuotes : quotes;
+    const minPrice = Math.min(...tagPool.map((q) => Number(q.price)));
+    const minTransit = Math.min(...tagPool.map((q) => Number(q.transit_days)));
+    const maxRating = Math.max(...tagPool.map((q) => Number(q.provider_rating || 0)));
 
     grid.innerHTML = quotes.map((q) => {
       const tags = [];
-      if (Number(q.price) === minPrice) tags.push('<span class="quote-tag cheapest">Cheapest</span>');
-      if (Number(q.transit_days) === minTransit) tags.push('<span class="quote-tag fastest">Fastest</span>');
-      if (Number(q.provider_rating || 0) === maxRating) tags.push('<span class="quote-tag top-rated">Top rated</span>');
-      if (Array.isArray(q.tags) && q.tags.includes("Best value")) tags.push('<span class="quote-tag best-value">Best value</span>');
+      if (q.validity_status !== "expired" || !selectableQuotes.length) {
+        if (Number(q.price) === minPrice) tags.push('<span class="quote-tag cheapest">Cheapest</span>');
+        if (Number(q.transit_days) === minTransit) tags.push('<span class="quote-tag fastest">Fastest</span>');
+        if (Number(q.provider_rating || 0) === maxRating) tags.push('<span class="quote-tag top-rated">Top rated</span>');
+        if (Array.isArray(q.tags) && q.tags.includes("Best value")) tags.push('<span class="quote-tag best-value">Best value</span>');
+      }
+
+      const vStatus = q.validity_status || "valid";
+      const hrsLeft = Number(q.hours_remaining ?? 0);
+      const vBadgeCls = vStatus === "expired" ? "alert" : vStatus === "expiring_soon" ? "warn" : "ok";
+      const vText = vStatus === "expired"
+        ? `Expired (${fmt(Math.abs(hrsLeft), 0)}h ago)`
+        : vStatus === "expiring_soon"
+          ? `Expiring soon · ${fmt(hrsLeft, 0)}h left`
+          : `Valid · ${fmt(hrsLeft / 24, 1)}d left`;
+
       const diffLine = q.price_diff_vs_best_value !== undefined
         ? `<span class="muted-note">vs Best value: ${q.price_diff_vs_best_value >= 0 ? "+" : ""}${esc(q.currency)} ${fmt(q.price_diff_vs_best_value, 0)} · ${q.days_diff_vs_best_value >= 0 ? "+" : ""}${q.days_diff_vs_best_value}d</span>`
         : "";
+      const rateDelta = q.price_diff_amount != null
+        ? `<span class="meta-chip warn">v${q.version} · ${q.price_diff_amount >= 0 ? "+" : ""}${esc(q.currency)} ${fmt(q.price_diff_amount, 0)} (${q.price_diff_percent >= 0 ? "+" : ""}${fmt(q.price_diff_percent, 1)}%)</span>`
+        : "";
+      const isDisabled = q.selected || vStatus === "expired";
+      const selectLabel = q.selected ? "Awarded ✓" : (vStatus === "expired" ? "Expired · Cannot Select" : "Select");
+
       return `
       <div class="quote-card ${q.selected ? "selected" : ""}">
         <div class="card-top">
           <div>
-            <strong>${esc(q.provider_name)}</strong>
-            <div class="muted-note">★ ${fmt(q.provider_rating, 1)} · Valid ${q.validity_days} days</div>
+            <strong>${esc(q.provider_name)} ${q.version > 1 ? `(v${q.version})` : ""}</strong>
+            <div class="muted-note">★ ${fmt(q.provider_rating, 1)} · Expires ${esc(q.expires_at_ist || `${q.validity_days}d`)}</div>
           </div>
-          <span class="meta-chip ${q.selected ? "ok" : ""}">${q.selected ? "Selected" : `${q.transit_days}d transit`}</span>
+          <span class="meta-chip ${vBadgeCls}">${esc(vText)}</span>
         </div>
         ${tags.length ? `<div class="quote-tags">${tags.join("")}</div>` : ""}
-        <div class="quote-price">${esc(q.currency)} ${fmt(q.price, 0)}</div>
+        ${rateDelta}
+        <div class="quote-price">${esc(q.currency)} ${fmt(q.price, 0)} <small style="font-size:12px;color:#93aba3">(${q.transit_days}d)</small></div>
         ${diffLine}
+        ${vStatus === "expired" ? '<span class="muted-note" style="color:#ff9b91">Selection blocked: quote validity window has expired.</span>' : ""}
+        ${q.pending_exporter_approval ? '<span class="muted-note" style="color:#ffe0b8">Previously awarded rate changed — review &amp; re-select to approve.</span>' : ""}
         <span class="muted-note">${esc(q.notes || "Standard port-to-port service")}</span>
-        <button type="button" class="${q.selected ? "quiet-button" : "analyze-button"} select-quote-btn" data-qid="${esc(q.id)}" ${q.selected ? "disabled" : ""}>
-          ${q.selected ? "Awarded ✓" : "Select"}
+        <button type="button" class="${q.selected ? "quiet-button" : "analyze-button"} select-quote-btn" data-qid="${esc(q.id)}" ${isDisabled ? "disabled" : ""}>
+          ${esc(selectLabel)}
         </button>
+        <div class="rate-change-inline">
+          <input type="number" step="0.01" min="1" placeholder="New price" id="rateInput-${esc(q.id)}">
+          <button type="button" class="quiet-button rate-change-btn" data-qid="${esc(q.id)}">Rate changed</button>
+        </div>
       </div>`;
     }).join("");
+
+    const histToggle = $("quoteHistoryToggle");
+    const histList = $("quoteHistoryList");
+    if (histToggle && histList) {
+      histToggle.hidden = !history.length;
+      if ($("quoteHistoryCount")) $("quoteHistoryCount").textContent = String(history.length);
+      histList.innerHTML = history.map((h) => `
+        <div class="list-card">
+          <div class="list-card-top">
+            <strong>${esc(h.provider_name)} · v${h.version} (Archived)</strong>
+            <span class="meta-chip">${esc(h.currency)} ${fmt(h.price, 0)}</span>
+          </div>
+          <span class="muted-note">${esc(h.notes || "")} · Created ${esc(formatIST(h.created_at))}</span>
+        </div>`).join("");
+    }
 
     grid.querySelectorAll(".select-quote-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         await api(`/api/quotes/${btn.dataset.qid}/select`, { method: "POST", roleOverride: "exporter" });
         recordTrace("span.quote_select", 9, 0, 0, null, "quote awarded");
         await loadShipments(state.activeShipmentId);
+      });
+    });
+
+    grid.querySelectorAll(".rate-change-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const qid = btn.dataset.qid;
+        const val = Number($(`rateInput-${qid}`)?.value);
+        if (!val || val <= 0) return;
+        await api(`/api/quotes/${encodeURIComponent(qid)}/rate-change`, {
+          method: "POST",
+          roleOverride: "exporter",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ new_price: val }),
+        });
+        await loadWorkspace(state.activeShipmentId);
+        await loadAllAlertsSummary();
       });
     });
   }
@@ -956,14 +1197,16 @@
     $("docCountChip").textContent = `${docs.length} doc${docs.length === 1 ? "" : "s"}`;
     $("documentVaultList").innerHTML = docs.map((d) => {
       const nextAccess = d.access_level === "exporter_only" ? "shared_with_assigned_partners" : "exporter_only";
-      const nextLabel = d.access_level === "exporter_only" ? "Share with Assigned Partners" : "Make Exporter Only";
+      const nextLabel = d.access_level === "exporter_only" ? "Share with Assigned Stakeholders" : "Make Exporter Only";
+      const accessText = d.access_level === "shared_with_assigned_partners" ? "shared with assigned stakeholders" : d.access_level.replace(/_/g, " ");
+      const roleText = d.uploaded_by_role === "partner" ? "stakeholder" : d.uploaded_by_role;
       return `
       <div class="list-card">
         <div class="list-card-top">
           <strong>${esc(d.filename)}</strong>
           <span class="meta-chip ok">v${d.version} · ${esc(d.doc_type.replace("_", " "))}</span>
         </div>
-        <span class="muted-note">Access: ${esc(d.access_level.replace(/_/g, " "))} · By ${esc(d.uploaded_by_role)}</span>
+        <span class="muted-note">Access: ${esc(accessText)} · By ${esc(roleText)}</span>
         ${d.content_summary ? `<span class="muted-note">${esc(d.content_summary)}</span>` : ""}
         <div class="list-card-actions">
           <button type="button" class="toggle-doc-access" data-docid="${esc(d.id)}" data-access="${esc(nextAccess)}">${nextLabel}</button>
@@ -1014,7 +1257,7 @@
           <span class="meta-chip">${esc(formatIST(a.at))}</span>
         </div>
         <span class="muted-note">${esc(a.detail)}</span>
-      </div>`).join("") || '<span class="muted-note">No partner audit events yet.</span>';
+      </div>`).join("") || '<span class="muted-note">No stakeholder audit events yet.</span>';
   }
 
   function renderShipmentAlerts(notifs) {
@@ -1065,7 +1308,7 @@
     const activeShip = assignedShips.find((s) => s.id === state.partnerShipmentId);
     if ($("partnerBanner")) {
       const ref = activeShip ? activeShip.reference_code : "none assigned";
-      const bannerTitle = `${trRoot("banner_prefix", "Partner view of shipment")} ${ref} ${trRoot("banner_suffix", "(simulated)")}`;
+      const bannerTitle = `${trRoot("banner_prefix", "Stakeholder view of shipment")} ${ref} ${trRoot("banner_suffix", "(simulated)")}`;
       const bannerSub = trRoot("banner_desc", "Scoped to your assigned shipments, tasks, milestones, queries, and shared documents.");
       $("partnerBanner").innerHTML = `
         <strong>${esc(bannerTitle)}</strong>
@@ -1087,7 +1330,7 @@
           <span class="meta-chip ok">${esc(trNested("milestones", s.status, s.status))}</span>
         </span>
         <small>${esc(s.exporter_name)} · ${esc(s.cargo_type)} · ${esc(s.container_count)}</small>
-      </button>`).join("") || `<span class="muted-note">${esc(trRoot("no_shipments", "No shipments assigned to this partner yet."))}</span>`;
+      </button>`).join("") || `<span class="muted-note">${esc(trRoot("no_shipments", "No shipments assigned to this stakeholder yet."))}</span>`;
 
     $("partnerShipmentsList").querySelectorAll("[data-psid]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -1115,7 +1358,7 @@
           <button type="button" data-ptid="${esc(t.id)}" data-pst="in_progress">${esc(btnProg)}</button>
           <button type="button" data-ptid="${esc(t.id)}" data-pst="completed">${esc(btnComp)}</button>
         </div>
-      </div>`).join("") || `<span class="muted-note">${esc(trRoot("no_tasks_assigned", "No tasks assigned to this partner yet."))}</span>`;
+      </div>`).join("") || `<span class="muted-note">${esc(trRoot("no_tasks_assigned", "No tasks assigned to this stakeholder yet."))}</span>`;
 
     $("partnerTasksList").querySelectorAll("button[data-ptid]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -1144,7 +1387,7 @@
             <strong>${esc(d.filename)}</strong>
             <span class="meta-chip ok">v${d.version} · ${esc(d.doc_type.replace("_", " "))}</span>
           </div>
-          <span class="muted-note">Shared with partners · By ${esc(d.uploaded_by_role)}</span>
+          <span class="muted-note">Shared with stakeholders · By ${esc(d.uploaded_by_role === "partner" ? "stakeholder" : d.uploaded_by_role)}</span>
           <details class="audit-details">
             <summary>Audit trail (${(d.audit_trail || []).length} event)</summary>
             <ul>${(d.audit_trail || []).map((a) => `<li>v${a.version} ${esc(a.action)} (${esc(a.doc_type || d.doc_type)}) by ${esc(a.by)} at ${esc(formatIST(a.at))}</li>`).join("")}</ul>
@@ -1157,11 +1400,31 @@
         $("partnerOwnQuotesList").innerHTML = ownQuotes.map((q) => `
           <div class="list-card">
             <div class="list-card-top">
-              <strong>${esc(q.currency)} ${fmt(q.price, 0)} · ${q.transit_days}d transit</strong>
-              <span class="meta-chip ${q.selected ? "ok" : ""}">${q.selected ? "Awarded ✓" : `Valid ${q.validity_days}d`}</span>
+              <strong>${esc(q.currency)} ${fmt(q.price, 0)} · ${q.transit_days}d transit (v${q.version || 1})</strong>
+              <span class="meta-chip ${q.selected ? "ok" : q.validity_status === "expired" ? "alert" : ""}">${q.selected ? "Awarded ✓" : esc((q.validity_status || "valid").replace("_", " "))}</span>
             </div>
             <span class="muted-note">${esc(q.notes || "Quote submitted")}</span>
-          </div>`).join("") || '<span class="muted-note">No quotes submitted by this partner yet.</span>';
+            <div class="rate-change-inline">
+              <input type="number" step="0.01" min="1" placeholder="New price" id="partnerRateInput-${esc(q.id)}">
+              <button type="button" class="quiet-button partner-rate-btn" data-qid="${esc(q.id)}">Rate changed</button>
+            </div>
+          </div>`).join("") || '<span class="muted-note">No quotes submitted by this stakeholder yet.</span>';
+
+        $("partnerOwnQuotesList").querySelectorAll(".partner-rate-btn").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const qid = btn.dataset.qid;
+            const newPrice = Number($(`partnerRateInput-${qid}`)?.value);
+            if (!newPrice || newPrice <= 0) return;
+            await api(`/api/quotes/${encodeURIComponent(qid)}/rate-change`, {
+              method: "POST",
+              roleOverride: "partner",
+              providerOverride: pid,
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ new_price: newPrice }),
+            });
+            await loadPartnerPortal();
+          });
+        });
       }
     } else {
       renderMessages([], "partnerMessagesList", "partnerMsgCount");
@@ -1186,7 +1449,7 @@
           <span class="meta-chip ${i.status === "connected" || i.status === "active" ? "ok" : "warn"}">${esc(i.status)}</span>
         </div>
         <span class="muted-note">Last sync: ${esc(i.last_sync_at ? formatIST(i.last_sync_at) : "Never")}</span>
-        <a class="quiet-button" href="/partner/${esc(i.magic_token)}" target="_blank" rel="noopener">Open Magic Link (/partner/${esc(i.magic_token)})</a>
+        <a class="quiet-button" href="/stakeholder/${esc(i.magic_token)}" target="_blank" rel="noopener">Open Magic Link (/stakeholder/${esc(i.magic_token)})</a>
       </article>`).join("");
   }
 
@@ -1390,21 +1653,74 @@
     e.preventDefault();
     if (!state.activeShipmentId) return;
     const fd = Object.fromEntries(new FormData(e.target).entries());
-    const titles = { customs_hold: "Customs Hold Raised", vessel_delay: "Vessel Schedule Delayed", cutoff_missed: "Cut-off Missed", rate_change: "Freight Rate Revised" };
-    const res = await api("/api/notifications", {
+    const disruptionTypes = new Set(["vessel_delay", "port_congestion", "customs_hold", "route_disruption", "container_shortage"]);
+    if (disruptionTypes.has(fd.trigger_type)) {
+      const res = await api(`/api/shipments/${encodeURIComponent(state.activeShipmentId)}/disruption-playbook`, {
+        method: "POST",
+        roleOverride: "exporter",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          alert_type: fd.trigger_type,
+          delay_hours: Number(fd.delay_hours ?? 24),
+          message: fd.message,
+        }),
+      });
+      recordTrace("span.disruption_playbook", res.latency_ms, 0, 0, res.trace_id, fd.trigger_type);
+    } else {
+      const titles = { cutoff_missed: "Cut-off Missed", rate_change: "Freight Rate Revised" };
+      const res = await api("/api/notifications", {
+        method: "POST",
+        roleOverride: "exporter",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shipment_id: state.activeShipmentId,
+          trigger_type: fd.trigger_type,
+          severity: fd.trigger_type === "rate_change" ? "warning" : "critical",
+          title: titles[fd.trigger_type] || "Exception Alert",
+          message: fd.message,
+        }),
+      });
+      recordTrace("span.notification_trigger", res.latency_ms, 0, 0, res.trace_id, fd.trigger_type);
+    }
+    e.target.reset();
+    await loadWorkspace(state.activeShipmentId);
+    await loadAllAlertsSummary();
+  });
+
+  $("createPlanTasksBtn")?.addEventListener("click", async () => {
+    if (!state.activeShipmentId) return;
+    await api(`/api/shipments/${encodeURIComponent(state.activeShipmentId)}/reverse-plan/create-tasks`, {
       method: "POST",
       roleOverride: "exporter",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        shipment_id: state.activeShipmentId,
-        trigger_type: fd.trigger_type,
-        severity: fd.trigger_type === "rate_change" ? "warning" : "critical",
-        title: titles[fd.trigger_type] || "Exception Alert",
-        message: fd.message,
-      }),
     });
-    recordTrace("span.notification_trigger", res.latency_ms, 0, 0, res.trace_id, fd.trigger_type);
-    e.target.reset();
+    await loadWorkspace(state.activeShipmentId);
+  });
+
+  $("recalcPlanBtn")?.addEventListener("click", async () => {
+    if (!state.activeShipmentId) return;
+    await api(`/api/shipments/${encodeURIComponent(state.activeShipmentId)}/reverse-plan/recalculate`, {
+      method: "POST",
+      roleOverride: "exporter",
+    });
+    await loadWorkspace(state.activeShipmentId);
+  });
+
+  $("detentionSettingsForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.activeShipmentId) return;
+    const raw = Object.fromEntries(new FormData(e.target).entries());
+    const payload = {
+      origin_free_days: Number(raw.origin_free_days),
+      destination_free_days: Number(raw.destination_free_days),
+      origin_daily_charge_estimate: raw.origin_daily_charge_estimate !== "" ? Number(raw.origin_daily_charge_estimate) : null,
+      destination_daily_charge_estimate: raw.destination_daily_charge_estimate !== "" ? Number(raw.destination_daily_charge_estimate) : null,
+    };
+    await api(`/api/shipments/${encodeURIComponent(state.activeShipmentId)}/detention-settings`, {
+      method: "PATCH",
+      roleOverride: "exporter",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
     await loadWorkspace(state.activeShipmentId);
     await loadAllAlertsSummary();
   });

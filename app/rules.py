@@ -28,6 +28,68 @@ DEFAULT_RULES: dict[str, Any] = {
         "Sailed",
         "Arrived",
     ],
+    "reverse_timeline_steps": [
+        {"key": "documents_ready", "label": "Documents Ready (Invoice / PL)", "hours_before_etd": 42, "owner_role": "exporter", "provider_category": "freight_forwarder"},
+        {"key": "factory_pickup", "label": "Factory Pickup & Stuffing", "hours_before_etd": 40, "owner_role": "partner", "provider_category": "transporter"},
+        {"key": "si_cutoff", "label": "SI Cut-off Submitted", "hours_before_etd": 28, "owner_role": "exporter", "provider_category": "freight_forwarder"},
+        {"key": "gate_in", "label": "Port Gate-In", "hours_before_etd": 24, "owner_role": "partner", "provider_category": "transporter"},
+        {"key": "vgm", "label": "VGM Submission", "hours_before_etd": 20, "owner_role": "partner", "provider_category": "warehouse"},
+        {"key": "shipping_bill", "label": "Shipping Bill Filing", "hours_before_etd": 14, "owner_role": "partner", "provider_category": "customs_broker"},
+        {"key": "leo", "label": "Customs LEO Granted", "hours_before_etd": 8, "owner_role": "partner", "provider_category": "customs_broker"},
+    ],
+    "detention_demurrage_defaults": {
+        "origin_free_days": 5,
+        "destination_free_days": 7,
+        "amber_threshold_days": 2,
+        "currency": "USD",
+    },
+    "disruption_playbooks": {
+        "vessel_delay": {
+            "label": "Vessel Delay",
+            "backup_category": "freight_forwarder",
+            "actions": [
+                {"id": "vd-1", "step": "Confirm revised vessel ETA/ETD & new berth window with shipping line", "owner_role": "partner", "provider_category": "shipping_line"},
+                {"id": "vd-2", "step": "Check rollover / port storage extension with freight forwarder", "owner_role": "partner", "provider_category": "freight_forwarder"},
+                {"id": "vd-3", "step": "Notify buyer with revised ETD/ETA advisory", "owner_role": "exporter", "provider_category": "freight_forwarder"},
+            ],
+        },
+        "port_congestion": {
+            "label": "Port Congestion",
+            "backup_category": "transporter",
+            "actions": [
+                {"id": "pc-1", "step": "Verify terminal gate queue & pre-gate slot availability", "owner_role": "partner", "provider_category": "transporter"},
+                {"id": "pc-2", "step": "Evaluate alternate CFS staging or feeder sailing option", "owner_role": "partner", "provider_category": "warehouse"},
+                {"id": "pc-3", "step": "Confirm extended cut-off window with liner desk", "owner_role": "exporter", "provider_category": "shipping_line"},
+            ],
+        },
+        "customs_hold": {
+            "label": "Customs Hold",
+            "backup_category": "customs_broker",
+            "actions": [
+                {"id": "ch-1", "step": "Ask CHA for ICEGATE RMS / customs query details", "owner_role": "partner", "provider_category": "customs_broker"},
+                {"id": "ch-2", "step": "Upload missing or corrected supporting document to Document Vault", "owner_role": "exporter", "provider_category": "customs_broker"},
+                {"id": "ch-3", "step": "Confirm customs re-inspection & LEO release date", "owner_role": "partner", "provider_category": "customs_broker"},
+            ],
+        },
+        "route_disruption": {
+            "label": "Route Disruption",
+            "backup_category": "freight_forwarder",
+            "actions": [
+                {"id": "rd-1", "step": "Check transit diversion impact & transshipment port status", "owner_role": "partner", "provider_category": "shipping_line"},
+                {"id": "rd-2", "step": "Request alternate routing quote from backup forwarders", "owner_role": "exporter", "provider_category": "freight_forwarder"},
+                {"id": "rd-3", "step": "Inform buyer & marine insurer of route adjustment", "owner_role": "exporter", "provider_category": "freight_forwarder"},
+            ],
+        },
+        "container_shortage": {
+            "label": "Container Shortage",
+            "backup_category": "transporter",
+            "actions": [
+                {"id": "cs-1", "step": "Confirm empty container inventory & alternate depot pickup", "owner_role": "partner", "provider_category": "transporter"},
+                {"id": "cs-2", "step": "Check CFS stuffing option if empty pickup is delayed", "owner_role": "partner", "provider_category": "warehouse"},
+                {"id": "cs-3", "step": "Reconfirm booking release order with shipping line", "owner_role": "exporter", "provider_category": "shipping_line"},
+            ],
+        },
+    },
 }
 
 
@@ -58,6 +120,9 @@ def load_rules(path: Path | None = None) -> dict[str, Any]:
             "required_documents": {str(k): [str(d) for d in v] for k, v in req_docs.items() if isinstance(v, list)},
             "cutoff_thresholds_hours": {"amber": amber_h, "red": red_h},
             "milestones": [m.strip() for m in milestones],
+            "reverse_timeline_steps": raw.get("reverse_timeline_steps") or deepcopy(DEFAULT_RULES["reverse_timeline_steps"]),
+            "detention_demurrage_defaults": raw.get("detention_demurrage_defaults") or deepcopy(DEFAULT_RULES["detention_demurrage_defaults"]),
+            "disruption_playbooks": raw.get("disruption_playbooks") or deepcopy(DEFAULT_RULES["disruption_playbooks"]),
             "using_fallback": False,
             "source": "rules.json",
         }
@@ -99,3 +164,21 @@ def get_cutoff_thresholds() -> tuple[float, float]:
 
 def get_milestones() -> list[str]:
     return list(ACTIVE_RULES.get("milestones", DEFAULT_RULES["milestones"]))
+
+
+def get_reverse_timeline_steps() -> list[dict[str, Any]]:
+    steps = ACTIVE_RULES.get("reverse_timeline_steps") or DEFAULT_RULES["reverse_timeline_steps"]
+    return deepcopy(steps)
+
+
+def get_detention_demurrage_defaults() -> dict[str, Any]:
+    defaults = ACTIVE_RULES.get("detention_demurrage_defaults") or DEFAULT_RULES["detention_demurrage_defaults"]
+    return deepcopy(defaults)
+
+
+def get_disruption_playbook_template(alert_type: str) -> dict[str, Any]:
+    templates = ACTIVE_RULES.get("disruption_playbooks") or DEFAULT_RULES["disruption_playbooks"]
+    key = (alert_type or "vessel_delay").strip().lower()
+    if key in templates:
+        return deepcopy(templates[key])
+    return deepcopy(templates.get("vessel_delay", DEFAULT_RULES["disruption_playbooks"]["vessel_delay"]))

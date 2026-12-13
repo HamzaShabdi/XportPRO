@@ -452,8 +452,20 @@ def _build_seed_store() -> dict[str, list[dict[str, Any]]]:
             "container_count": "2 x 40ft FCL",
             "status": "Loaded",
             "etd_cutoff": _cutoff_str(36),
+            "eta_cutoff": _cutoff_str(156),
             "vgm_cutoff": _cutoff_str(14),
             "si_cutoff": _cutoff_str(8),
+            "gate_in_cutoff": _cutoff_str(10),
+            "original_etd_cutoff": None,
+            "original_eta_cutoff": None,
+            "revised_etd_cutoff": None,
+            "revised_eta_cutoff": None,
+            "buyer_delay_note": None,
+            "origin_free_days": rules.get_detention_demurrage_defaults().get("origin_free_days", 5),
+            "destination_free_days": rules.get_detention_demurrage_defaults().get("destination_free_days", 7),
+            "origin_daily_charge_estimate": None,
+            "destination_daily_charge_estimate": None,
+            "dd_currency": rules.get_detention_demurrage_defaults().get("currency", "USD"),
             "tracking_token": "b7e2c1a490f34d88a2e1c9d04f6b1104",
             "simulated_offset_hours": 0,
             "selected_provider_id": None,
@@ -488,6 +500,13 @@ def _build_seed_store() -> dict[str, list[dict[str, Any]]]:
             "currency": "USD",
             "transit_days": 5,
             "validity_days": 10,
+            "version": 1,
+            "is_latest": True,
+            "superseded_by": None,
+            "previous_quote_id": None,
+            "price_diff_amount": None,
+            "price_diff_percent": None,
+            "pending_exporter_approval": False,
             "notes": "Includes Nhava Sheva THC, direct AGL sailing, EDI milestone push.",
             "selected": False,
             "created_at": _now_iso(-20),
@@ -501,6 +520,13 @@ def _build_seed_store() -> dict[str, list[dict[str, Any]]]:
             "currency": "USD",
             "transit_days": 7,
             "validity_days": 7,
+            "version": 1,
+            "is_latest": True,
+            "superseded_by": None,
+            "previous_quote_id": None,
+            "price_diff_amount": None,
+            "price_diff_percent": None,
+            "pending_exporter_approval": False,
             "notes": "Competitive feeder connection; daily CSV status reporting.",
             "selected": False,
             "created_at": _now_iso(-19),
@@ -513,7 +539,14 @@ def _build_seed_store() -> dict[str, list[dict[str, Any]]]:
             "price": 1560.0,
             "currency": "USD",
             "transit_days": 6,
-            "validity_days": 14,
+            "validity_days": 2,
+            "version": 1,
+            "is_latest": True,
+            "superseded_by": None,
+            "previous_quote_id": None,
+            "price_diff_amount": None,
+            "price_diff_percent": None,
+            "pending_exporter_approval": False,
             "notes": "Includes 3 days free destination detention at Jebel Ali.",
             "selected": False,
             "created_at": _now_iso(-18),
@@ -797,6 +830,14 @@ def _build_seed_store() -> dict[str, list[dict[str, Any]]]:
                 "at": _now_iso(-5),
             },
         ],
+        "disruptions": [],
+        "reverse_plans": [
+            {
+                "shipment_id": "ship-xpt-104",
+                "planned_etd": shipments[0]["etd_cutoff"],
+                "updated_at": _now_iso(-24),
+            }
+        ],
         "chat_logs": [],
     }
 
@@ -1028,6 +1069,13 @@ def get_shipment(shipment_id: str) -> dict[str, Any] | None:
 
 def create_shipment(data: dict[str, Any]) -> dict[str, Any]:
     count = len(STORE["shipments"]) + 104
+    dd_defaults = rules.get_detention_demurrage_defaults()
+    etd_str = data.get("etd_cutoff") or _cutoff_str(48)
+    etd_dt = parse_ist_datetime(etd_str) or (datetime.now(IST) + timedelta(hours=48))
+    eta_str = data.get("eta_cutoff") or (etd_dt + timedelta(hours=120)).strftime("%Y-%m-%d %H:%M IST")
+    vgm_str = data.get("vgm_cutoff") or _cutoff_str(30)
+    vgm_dt = parse_ist_datetime(vgm_str) or (etd_dt - timedelta(hours=18))
+    gate_in_str = data.get("gate_in_cutoff") or (vgm_dt - timedelta(hours=4)).strftime("%Y-%m-%d %H:%M IST")
     row = {
         "id": f"ship-{uuid4().hex[:8]}",
         "reference_code": data.get("reference_code") or f"XPT-2026-{count}",
@@ -1037,9 +1085,21 @@ def create_shipment(data: dict[str, Any]) -> dict[str, Any]:
         "cargo_type": data["cargo_type"],
         "container_count": data.get("container_count") or "1 x 40ft FCL",
         "status": "Pickup",
-        "etd_cutoff": data.get("etd_cutoff") or _cutoff_str(48),
-        "vgm_cutoff": data.get("vgm_cutoff") or _cutoff_str(30),
+        "etd_cutoff": etd_str,
+        "eta_cutoff": eta_str,
+        "vgm_cutoff": vgm_str,
         "si_cutoff": data.get("si_cutoff") or _cutoff_str(24),
+        "gate_in_cutoff": gate_in_str,
+        "original_etd_cutoff": None,
+        "original_eta_cutoff": None,
+        "revised_etd_cutoff": None,
+        "revised_eta_cutoff": None,
+        "buyer_delay_note": None,
+        "origin_free_days": int(data.get("origin_free_days") or dd_defaults.get("origin_free_days", 5)),
+        "destination_free_days": int(data.get("destination_free_days") or dd_defaults.get("destination_free_days", 7)),
+        "origin_daily_charge_estimate": data.get("origin_daily_charge_estimate"),
+        "destination_daily_charge_estimate": data.get("destination_daily_charge_estimate"),
+        "dd_currency": str(data.get("dd_currency") or dd_defaults.get("currency", "USD")).upper(),
         "tracking_token": uuid4().hex,
         "simulated_offset_hours": 0,
         "selected_provider_id": None,
@@ -1049,7 +1109,17 @@ def create_shipment(data: dict[str, Any]) -> dict[str, Any]:
         "created_at": _now_iso(),
     }
     STORE["shipments"].append(row)
-    _sb_insert("shipments", {k: v for k, v in row.items() if k != "simulated_offset_hours"})
+    STORE.setdefault("reverse_plans", []).append({
+        "shipment_id": row["id"],
+        "planned_etd": etd_str,
+        "updated_at": _now_iso(),
+    })
+    _sb_insert("shipments", {k: v for k, v in row.items() if k not in {
+        "simulated_offset_hours", "eta_cutoff", "gate_in_cutoff",
+        "original_etd_cutoff", "original_eta_cutoff", "revised_etd_cutoff", "revised_eta_cutoff",
+        "buyer_delay_note", "origin_free_days", "destination_free_days",
+        "origin_daily_charge_estimate", "destination_daily_charge_estimate", "dd_currency",
+    }})
     add_milestone(
         row["id"],
         None,
@@ -1102,24 +1172,67 @@ def create_service_request(data: dict[str, Any]) -> dict[str, Any]:
     return deepcopy(row)
 
 
-def list_quotes(shipment_id: str | None = None, service_request_id: str | None = None) -> list[dict[str, Any]]:
+def _enrich_quote(q: dict[str, Any], providers_by_id: dict[str, dict[str, Any]], shipments_by_id: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    item = deepcopy(q)
+    prov = providers_by_id.get(q["provider_id"])
+    item["provider_name"] = prov["name"] if prov else q["provider_id"]
+    item["provider_category"] = prov["category"] if prov else "partner"
+    item["provider_rating"] = prov["rating"] if prov else 4.5
+
+    ship = shipments_by_id.get(q["shipment_id"])
+    offset_h = int((ship or {}).get("simulated_offset_hours") or 0)
+    effective_now = datetime.now(IST) + timedelta(hours=offset_h)
+
+    exp_dt = parse_ist_datetime(q.get("expires_at"))
+    if not exp_dt:
+        created_dt = parse_ist_datetime(q.get("created_at")) or datetime.now(IST)
+        exp_dt = created_dt + timedelta(days=int(q.get("validity_days") or 7))
+    hours_rem = round((exp_dt - effective_now).total_seconds() / 3600.0, 2)
+    if hours_rem <= 0:
+        v_status = "expired"
+    elif hours_rem < 48:
+        v_status = "expiring_soon"
+    else:
+        v_status = "valid"
+
+    item["expires_at"] = exp_dt.isoformat()
+    item["expires_at_ist"] = exp_dt.astimezone(IST).strftime("%Y-%m-%d %H:%M IST")
+    item["hours_remaining"] = hours_rem
+    item["validity_status"] = v_status
+    item.setdefault("version", 1)
+    item.setdefault("is_latest", True)
+    return item
+
+
+def list_quotes(
+    shipment_id: str | None = None,
+    service_request_id: str | None = None,
+    include_history: bool = False,
+) -> list[dict[str, Any]]:
     providers_by_id = {p["id"]: p for p in STORE["providers"]}
+    shipments_by_id = {s["id"]: s for s in STORE["shipments"]}
     out: list[dict[str, Any]] = []
     for q in STORE["quotes"]:
         if shipment_id and q["shipment_id"] != shipment_id:
             continue
         if service_request_id and q.get("service_request_id") != service_request_id:
             continue
-        item = deepcopy(q)
-        prov = providers_by_id.get(q["provider_id"])
-        item["provider_name"] = prov["name"] if prov else q["provider_id"]
-        item["provider_category"] = prov["category"] if prov else "partner"
-        item["provider_rating"] = prov["rating"] if prov else 4.5
-        out.append(item)
+        if not include_history and q.get("is_latest", True) is False:
+            continue
+        out.append(_enrich_quote(q, providers_by_id, shipments_by_id))
     return out
 
 
+def list_quote_history(shipment_id: str) -> list[dict[str, Any]]:
+    return [q for q in list_quotes(shipment_id=shipment_id, include_history=True) if q.get("is_latest") is False]
+
+
 def create_quote(data: dict[str, Any]) -> dict[str, Any]:
+    now_iso = _now_iso()
+    validity_days = int(data.get("validity_days") or 7)
+    exp_iso = data.get("expires_at")
+    if not exp_iso:
+        exp_iso = (datetime.now(IST) + timedelta(days=validity_days)).isoformat()
     row = {
         "id": f"quote-{uuid4().hex[:8]}",
         "shipment_id": data["shipment_id"],
@@ -1128,24 +1241,35 @@ def create_quote(data: dict[str, Any]) -> dict[str, Any]:
         "price": float(data["price"]),
         "currency": str(data.get("currency") or "USD").upper(),
         "transit_days": int(data["transit_days"]),
-        "validity_days": int(data.get("validity_days") or 7),
+        "validity_days": validity_days,
+        "expires_at": exp_iso,
+        "version": int(data.get("version") or 1),
+        "is_latest": True,
+        "superseded_by": None,
+        "previous_quote_id": data.get("previous_quote_id"),
+        "price_diff_amount": data.get("price_diff_amount"),
+        "price_diff_percent": data.get("price_diff_percent"),
+        "pending_exporter_approval": bool(data.get("pending_exporter_approval", False)),
         "notes": data.get("notes") or "",
         "selected": False,
-        "created_at": _now_iso(),
+        "created_at": now_iso,
     }
     STORE["quotes"].append(row)
-    _sb_insert("quotes", row)
+    _sb_insert("quotes", {k: v for k, v in row.items() if k in {
+        "id", "shipment_id", "service_request_id", "provider_id", "price",
+        "currency", "transit_days", "validity_days", "notes", "selected", "created_at",
+    }})
     prov = get_provider(row["provider_id"])
     prov_name = prov["name"] if prov else row["provider_id"]
     add_message(
         row["shipment_id"],
         "partner",
         prov_name,
-        f"Submitted quote: {row['currency']} {row['price']:,.0f} · {row['transit_days']} days transit (valid {row['validity_days']}d).",
+        f"Submitted quote v{row['version']}: {row['currency']} {row['price']:,.0f} · {row['transit_days']} days transit (valid {row['validity_days']}d).",
         False,
         sender_id=row["provider_id"],
     )
-    return list_quotes(shipment_id=row["shipment_id"])[-1]
+    return next(q for q in list_quotes(shipment_id=row["shipment_id"], include_history=True) if q["id"] == row["id"])
 
 
 def select_quote(quote_id: str) -> dict[str, Any] | None:
@@ -1157,9 +1281,22 @@ def select_quote(quote_id: str) -> dict[str, Any] | None:
     if not target:
         return None
 
+    enriched = next(
+        (q for q in list_quotes(shipment_id=target["shipment_id"], include_history=True) if q["id"] == quote_id),
+        None,
+    )
+    if enriched and enriched.get("validity_status") == "expired":
+        raise ValueError(
+            f"Cannot select expired quote {quote_id} (expired {abs(enriched['hours_remaining']):.1f}h ago)."
+        )
+    if target.get("is_latest") is False:
+        raise ValueError("Cannot select a superseded quote version; select the latest quote version instead.")
+
     for q in STORE["quotes"]:
         if q["shipment_id"] == target["shipment_id"]:
             q["selected"] = q["id"] == quote_id
+            if q["id"] == quote_id:
+                q["pending_exporter_approval"] = False
             _sb_update("quotes", q["id"], {"selected": q["selected"]})
 
     for s in STORE["shipments"]:
@@ -1216,6 +1353,83 @@ def select_quote(quote_id: str) -> dict[str, Any] | None:
         "quote": selected_quote,
         "task": task,
         "shipment": get_shipment(target["shipment_id"]),
+    }
+
+
+def apply_quote_rate_change(
+    quote_id: str,
+    new_price: float,
+    actor_role: str = "exporter",
+    actor_id: str | None = None,
+    actor_name: str = "Exporter",
+    notes: str = "",
+) -> dict[str, Any] | None:
+    """Record a rate change by archiving old quote version, creating v(n+1), and alerting exporter."""
+    old = next((q for q in STORE["quotes"] if q["id"] == quote_id), None)
+    if not old:
+        return None
+
+    new_id = f"quote-{uuid4().hex[:8]}"
+    old_price = float(old["price"])
+    diff_amt = round(float(new_price) - old_price, 2)
+    diff_pct = round((diff_amt / old_price) * 100.0, 2) if old_price > 0 else 0.0
+    was_selected = bool(old.get("selected"))
+
+    old["is_latest"] = False
+    old["superseded_by"] = new_id
+
+    prov = get_provider(old["provider_id"])
+    prov_name = prov["name"] if prov else old["provider_id"]
+    next_ver = int(old.get("version") or 1) + 1
+    diff_sign = "+" if diff_amt >= 0 else ""
+
+    new_row = {
+        "id": new_id,
+        "shipment_id": old["shipment_id"],
+        "service_request_id": old.get("service_request_id"),
+        "provider_id": old["provider_id"],
+        "price": float(new_price),
+        "currency": old["currency"],
+        "transit_days": int(old["transit_days"]),
+        "validity_days": int(old.get("validity_days") or 7),
+        "expires_at": old.get("expires_at"),
+        "version": next_ver,
+        "is_latest": True,
+        "superseded_by": None,
+        "previous_quote_id": old["id"],
+        "price_diff_amount": diff_amt,
+        "price_diff_percent": diff_pct,
+        "pending_exporter_approval": was_selected,
+        "notes": notes or f"Revised rate v{next_ver} (was {old['currency']} {old_price:,.0f}, {diff_sign}{diff_pct:.1f}%). {old.get('notes', '')}".strip(),
+        "selected": False,
+        "created_at": _now_iso(),
+    }
+    STORE["quotes"].append(new_row)
+
+    # Never mutate shipment selected_price silently if old quote was already selected.
+    severity = "critical" if was_selected else "warning"
+    title = (
+        f"Awarded Quote Rate Changed · {prov_name}"
+        if was_selected
+        else f"Rate Change Alert · {prov_name}"
+    )
+    alert_msg = (
+        f"{prov_name} quote revised from {old['currency']} {old_price:,.0f} to {old['currency']} {new_price:,.0f} "
+        f"({diff_sign}{diff_amt:,.0f} / {diff_sign}{diff_pct:.1f}%)."
+        + (" Original awarded rate remains locked until Exporter confirms new version." if was_selected else "")
+    )
+    notif = create_notification(old["shipment_id"], "rate_change", severity, title, alert_msg)
+    add_message(old["shipment_id"], actor_role, actor_name, f"[Rate Change v{next_ver}] {alert_msg}", False, sender_id=actor_id)
+    log_audit_event(old["shipment_id"], actor_role, actor_id, actor_name, "quote_rate_changed", alert_msg)
+
+    enriched_new = next(q for q in list_quotes(shipment_id=old["shipment_id"], include_history=True) if q["id"] == new_id)
+    return {
+        "previous_quote": deepcopy(old),
+        "new_quote": enriched_new,
+        "was_selected": was_selected,
+        "notification": notif,
+        "price_diff_amount": diff_amt,
+        "price_diff_percent": diff_pct,
     }
 
 
@@ -1291,11 +1505,12 @@ def create_task(data: dict[str, Any]) -> dict[str, Any]:
         "owner_role": data.get("owner_role") or "partner",
         "status": "assigned",
         "due_at": data.get("due_at") or "2026-12-18 18:00 IST",
+        "plan_step_key": data.get("plan_step_key"),
         "created_at": now,
         "updated_at": now,
     }
     STORE["tasks"].append(row)
-    _sb_insert("tasks", row)
+    _sb_insert("tasks", {k: v for k, v in row.items() if k != "plan_step_key"})
     prov = get_provider(row["provider_id"])
     prov_name = prov["name"] if prov else row["provider_id"]
     add_message(
@@ -1358,7 +1573,7 @@ def add_document_version(data: dict[str, Any]) -> dict[str, Any]:
     prior_trail = deepcopy(existing_docs[-1].get("audit_trail", [])) if existing_docs else []
     now = _now_iso()
     role = data.get("uploaded_by_role") or "exporter"
-    actor_label = data.get("uploaded_by_name") or ("Exporter" if role == "exporter" else "Logistics Partner")
+    actor_label = data.get("uploaded_by_name") or ("Exporter" if role == "exporter" else "Logistics Stakeholder")
     audit_event = {
         "action": "uploaded" if next_version == 1 else "updated",
         "version": next_version,
@@ -1453,6 +1668,8 @@ def add_milestone(
             f"Updated milestone to {canonical_status} at {location} ({source})",
         )
     reconcile_shipment_alerts(shipment_id)
+    if canonical_status in {"Gate-In", "Arrived"}:
+        evaluate_detention_alerts(shipment_id)
     return list_milestones(shipment_id)[-1]
 
 
@@ -1634,14 +1851,14 @@ def evaluate_shipment_exceptions(shipment_id: str) -> list[dict[str, Any]]:
             )
         )
     unacked = [t for t in list_tasks(shipment_id) if t["status"] == "assigned"]
-    if unacked and ("unacknowledged_task", "Unacknowledged partner task") not in existing_active:
+    if unacked and ("unacknowledged_task", "Unacknowledged stakeholder task") not in existing_active:
         created.append(
             create_notification(
                 shipment_id,
                 "unacknowledged_task",
                 "critical",
-                "Unacknowledged partner task",
-                f"{len(unacked)} task(s) still awaiting partner acknowledgment (e.g., {unacked[0]['title']}).",
+                "Unacknowledged stakeholder task",
+                f"{len(unacked)} task(s) still awaiting stakeholder acknowledgment (e.g., {unacked[0]['title']}).",
             )
         )
     return created
@@ -1657,11 +1874,12 @@ def get_shipment_by_tracking_token(token: str) -> dict[str, Any] | None:
 
 
 def advance_shipment_clock(shipment_id: str, hours: int) -> dict[str, Any] | None:
-    """Demo helper: advance virtual clock for a shipment so cut-offs & task ages escalate."""
+    """Demo helper: advance virtual clock for a shipment so cut-offs, D&D & task ages escalate."""
     for s in STORE["shipments"]:
         if s["id"] == shipment_id:
             s["simulated_offset_hours"] = int(s.get("simulated_offset_hours") or 0) + int(hours)
             evaluate_shipment_exceptions(shipment_id)
+            evaluate_detention_alerts(shipment_id)
             log_audit_event(
                 shipment_id,
                 "system",
@@ -1707,8 +1925,8 @@ def compute_shipment_health(shipment_id: str) -> dict[str, Any] | None:
     # 1. Cut-off time left (configurable <amber_h and <red_h or passed)
     cutoff_defs = [
         ("SI Cut-off", shipment.get("si_cutoff"), "shipping_instructions" not in present_docs, "exporter", "Request document", "shipping_instructions"),
-        ("VGM Cut-off", shipment.get("vgm_cutoff"), not _reached("VGM Done"), "partner", "Nudge partner", None),
-        ("ETD Sailing", shipment.get("etd_cutoff"), not _reached("Sailed"), "partner", "Nudge partner", None),
+        ("VGM Cut-off", shipment.get("vgm_cutoff"), not _reached("VGM Done"), "partner", "Nudge stakeholder", None),
+        ("ETD Sailing", shipment.get("etd_cutoff"), not _reached("Sailed"), "partner", "Nudge stakeholder", None),
     ]
     for label, raw_val, pending, owner, action, doc_type in cutoff_defs:
         dt = parse_ist_datetime(raw_val)
@@ -1786,7 +2004,7 @@ def compute_shipment_health(shipment_id: str) -> dict[str, Any] | None:
                     "text": f"Task '{t['title']}' unacknowledged by {t['provider_name']} for {age_hours:.1f}h (>6h).",
                     "severity": "red" if age_hours > 12 else "amber",
                     "owner": "partner",
-                    "suggested_action": "Nudge partner",
+                    "suggested_action": "Nudge stakeholder",
                     "action_type": "nudge",
                     "task_id": t["id"],
                     "provider_id": t["provider_id"],
@@ -1803,7 +2021,7 @@ def compute_shipment_health(shipment_id: str) -> dict[str, Any] | None:
                 "text": "Milestone 'Sailed' overdue past ETD cut-off.",
                 "severity": "red",
                 "owner": "partner",
-                "suggested_action": "Nudge partner",
+                "suggested_action": "Nudge stakeholder",
                 "action_type": "nudge",
             })
         elif stage_age_h > 12:
@@ -1811,7 +2029,7 @@ def compute_shipment_health(shipment_id: str) -> dict[str, Any] | None:
                 "text": f"Milestone '{shipment['status']}' overdue (no progression for {stage_age_h:.1f}h).",
                 "severity": "amber",
                 "owner": "partner",
-                "suggested_action": "Nudge partner",
+                "suggested_action": "Nudge stakeholder",
                 "action_type": "nudge",
             })
 
@@ -1843,15 +2061,15 @@ def escalate_shipment(shipment_id: str) -> dict[str, Any] | None:
 
     top_summary = "; ".join(c["text"] for c in causes[:3])
     partner_tasks = [t for t in list_tasks(shipment_id) if t["status"] != "completed"]
-    partner_name = partner_tasks[0]["provider_name"] if partner_tasks else "Assigned Logistics Partner"
+    partner_name = partner_tasks[0]["provider_name"] if partner_tasks else "Assigned Logistics Stakeholder"
     partner_id = partner_tasks[0]["provider_id"] if partner_tasks else None
 
-    # 1. Notify responsible partner
+    # 1. Notify responsible stakeholder
     partner_notif = create_notification(
         shipment_id,
         "unacknowledged_task" if any("unacknowledged" in c["text"].lower() for c in causes) else "cutoff_approaching",
         "warning",
-        f"Partner Escalation · {partner_name}",
+        f"Stakeholder Escalation · {partner_name}",
         f"Action required on {shipment['reference_code']}: {top_summary}",
     )
     audit_1 = log_audit_event(
@@ -2114,3 +2332,559 @@ def build_shipment_export_pdf(shipment_id: str, risk: dict[str, Any] | None = No
         f"trailer\n<< /Size {max_id + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
     )
     return bytes(out)
+
+
+# --- Item 1: Disruption Playbook ---
+
+def _shift_ist_str(raw_value: str | None, delay_hours: int, fallback_base: datetime | None = None) -> str:
+    dt = parse_ist_datetime(raw_value)
+    if not dt:
+        dt = fallback_base or datetime.now(IST)
+    shifted = dt.astimezone(IST) + timedelta(hours=int(delay_hours))
+    return shifted.strftime("%Y-%m-%d %H:%M IST")
+
+
+def _assigned_provider_ids(shipment_id: str) -> list[str]:
+    pids: list[str] = []
+    ship = get_shipment(shipment_id)
+    if ship and ship.get("selected_provider_id"):
+        pids.append(ship["selected_provider_id"])
+    for t in STORE["tasks"]:
+        if t["shipment_id"] == shipment_id and t.get("provider_id") and t["provider_id"] not in pids:
+            pids.append(t["provider_id"])
+    return pids
+
+
+def list_disruptions(shipment_id: str) -> list[dict[str, Any]]:
+    return [deepcopy(d) for d in reversed(STORE.get("disruptions", [])) if d["shipment_id"] == shipment_id]
+
+
+def trigger_disruption_playbook(
+    shipment_id: str,
+    alert_type: str,
+    delay_hours: int = 24,
+    message: str = "",
+    summary_text: str = "",
+    summary_source: str = "rules",
+) -> dict[str, Any] | None:
+    """Execute rule-driven disruption playbook: shift schedule, notify partners, suggest backups."""
+    from app.matcher import score_candidate
+
+    target_ship = next((s for s in STORE["shipments"] if s["id"] == shipment_id), None)
+    if not target_ship:
+        return None
+
+    template = rules.get_disruption_playbook_template(alert_type)
+    label = template.get("label") or alert_type.replace("_", " ").title()
+    delay_h = max(0, int(delay_hours))
+
+    orig_etd = target_ship.get("original_etd_cutoff") or target_ship.get("etd_cutoff") or _cutoff_str(36)
+    orig_etd_dt = parse_ist_datetime(orig_etd) or (datetime.now(IST) + timedelta(hours=36))
+    orig_eta = target_ship.get("original_eta_cutoff") or target_ship.get("eta_cutoff") or (orig_etd_dt + timedelta(hours=120)).strftime("%Y-%m-%d %H:%M IST")
+    orig_eta_dt = parse_ist_datetime(orig_eta) or (orig_etd_dt + timedelta(hours=120))
+
+    rev_etd = _shift_ist_str(target_ship.get("etd_cutoff") or orig_etd, delay_h, orig_etd_dt)
+    rev_eta = _shift_ist_str(target_ship.get("eta_cutoff") or orig_eta, delay_h, orig_eta_dt)
+
+    orig_si = target_ship.get("si_cutoff") or _cutoff_str(8)
+    orig_vgm = target_ship.get("vgm_cutoff") or _cutoff_str(14)
+    orig_gate_in = target_ship.get("gate_in_cutoff") or _shift_ist_str(orig_vgm, -4)
+
+    proposed_cutoffs = {
+        "original_si": orig_si,
+        "proposed_si": _shift_ist_str(orig_si, delay_h),
+        "original_vgm": orig_vgm,
+        "proposed_vgm": _shift_ist_str(orig_vgm, delay_h),
+        "original_gate_in": orig_gate_in,
+        "proposed_gate_in": _shift_ist_str(orig_gate_in, delay_h),
+    }
+
+    target_ship["original_etd_cutoff"] = orig_etd
+    target_ship["original_eta_cutoff"] = orig_eta
+    target_ship["revised_etd_cutoff"] = rev_etd
+    target_ship["revised_eta_cutoff"] = rev_eta
+    target_ship["etd_cutoff"] = rev_etd
+    target_ship["eta_cutoff"] = rev_eta
+    target_ship["buyer_delay_note"] = (
+        f"Schedule advisory ({label}): +{delay_h}h delay. Revised ETD {rev_etd}, Revised ETA {rev_eta}."
+    )
+
+    actions = []
+    for idx, act in enumerate(template.get("actions", []), start=1):
+        actions.append({
+            "id": act.get("id") or f"act-{idx}",
+            "step": act["step"],
+            "owner_role": act.get("owner_role", "partner"),
+            "provider_category": act.get("provider_category", template.get("backup_category", "freight_forwarder")),
+            "task_created": False,
+        })
+
+    # Rank up to 3 backup providers from directory using existing deterministic match scorer.
+    assigned_ids = set(_assigned_provider_ids(shipment_id))
+    backup_cat = template.get("backup_category", "freight_forwarder")
+    all_provs = list_providers()
+    pool = [p for p in all_provs if p["id"] not in assigned_ids] or all_provs
+    cat_pool = [p for p in pool if p["category"] == backup_cat]
+    candidates = cat_pool if len(cat_pool) >= 2 else pool
+    scored_backups = [
+        score_candidate(
+            p,
+            backup_cat,
+            target_ship["origin_port"],
+            target_ship["destination_port"],
+            target_ship["cargo_type"],
+        )
+        for p in candidates
+    ]
+    scored_backups.sort(key=lambda item: (item["score"], item["provider"].get("rating", 0)), reverse=True)
+    backup_suggestions = [
+        {
+            "provider_id": item["provider"]["id"],
+            "provider_name": item["provider"]["name"],
+            "category": item["provider"]["category"],
+            "city": item["provider"]["city"],
+            "score": item["score"],
+            "rating": item["provider"]["rating"],
+            "reason": item["reason"],
+            "directory_suggestion": True,
+        }
+        for item in scored_backups[:3]
+    ]
+
+    detail_note = message.strip() or f"{label} reported (+{delay_h}h). Revised ETD {rev_etd}."
+    plain_summary = summary_text or (
+        f"{label} adds +{delay_h}h delay (ETD {orig_etd} -> {rev_etd}). "
+        f"Proposed SI/VGM/Gate-In cut-offs shifted by +{delay_h}h for confirmation; assigned stakeholders notified."
+    )
+
+    pb_id = f"pb-{uuid4().hex[:8]}"
+    playbook = {
+        "id": pb_id,
+        "shipment_id": shipment_id,
+        "alert_type": alert_type,
+        "label": label,
+        "delay_hours": delay_h,
+        "message": detail_note,
+        "summary": plain_summary,
+        "summary_source": summary_source,
+        "original_etd": orig_etd,
+        "revised_etd": rev_etd,
+        "original_eta": orig_eta,
+        "revised_eta": rev_eta,
+        "proposed_cutoffs": proposed_cutoffs,
+        "cutoffs_confirmed": False,
+        "actions": actions,
+        "backup_suggestions": backup_suggestions,
+        "resolved": False,
+        "created_at": _now_iso(),
+    }
+    STORE.setdefault("disruptions", []).append(playbook)
+
+    # Create primary shipment alert + partner notifications + thread message + audit event.
+    trig_mapped = alert_type if alert_type in {"vessel_delay", "customs_hold"} else "vessel_delay"
+    create_notification(
+        shipment_id,
+        trig_mapped,
+        "critical",
+        f"Disruption Playbook: {label} (+{delay_h}h)",
+        f"{detail_note} Proposed SI/VGM/Gate-In shifted +{delay_h}h.",
+    )
+    notified_names: list[str] = []
+    for pid in assigned_ids:
+        prov = get_provider(pid)
+        pname = prov["name"] if prov else pid
+        notified_names.append(pname)
+        create_notification(
+            shipment_id,
+            trig_mapped,
+            "warning",
+            f"Stakeholder Advisory · {pname}",
+            f"{label} (+{delay_h}h) on {target_ship['reference_code']}: Revised ETD {rev_etd}. {detail_note}",
+        )
+    playbook["notified_partners"] = notified_names
+
+    add_message(
+        shipment_id,
+        "system",
+        "Disruption Playbook",
+        f"[{label.upper()} · +{delay_h}h] ETD shifted {orig_etd} -> {rev_etd}. Notified {len(notified_names)} assigned stakeholder(s). {detail_note}",
+        False,
+    )
+    log_audit_event(
+        shipment_id,
+        "exporter",
+        None,
+        "Exporter",
+        "disruption_playbook_triggered",
+        f"{label} (+{delay_h}h): ETD {orig_etd} -> {rev_etd}; notified {', '.join(notified_names) or 'all parties'}.",
+    )
+    return deepcopy(playbook)
+
+
+def confirm_disruption_cutoffs(
+    shipment_id: str,
+    playbook_id: str,
+    si_cutoff: str,
+    vgm_cutoff: str,
+    gate_in_cutoff: str,
+) -> dict[str, Any] | None:
+    ship = next((s for s in STORE["shipments"] if s["id"] == shipment_id), None)
+    pb = next((d for d in STORE.get("disruptions", []) if d["id"] == playbook_id and d["shipment_id"] == shipment_id), None)
+    if not ship or not pb:
+        return None
+    ship["si_cutoff"] = si_cutoff
+    ship["vgm_cutoff"] = vgm_cutoff
+    ship["gate_in_cutoff"] = gate_in_cutoff
+    pb["cutoffs_confirmed"] = True
+    pb["proposed_cutoffs"]["confirmed_si"] = si_cutoff
+    pb["proposed_cutoffs"]["confirmed_vgm"] = vgm_cutoff
+    pb["proposed_cutoffs"]["confirmed_gate_in"] = gate_in_cutoff
+    add_message(
+        shipment_id,
+        "exporter",
+        ship["exporter_name"],
+        f"Confirmed revised cut-offs — SI: {si_cutoff} | VGM: {vgm_cutoff} | Gate-In: {gate_in_cutoff}.",
+        False,
+    )
+    log_audit_event(
+        shipment_id,
+        "exporter",
+        None,
+        ship["exporter_name"],
+        "disruption_cutoffs_confirmed",
+        f"Updated SI ({si_cutoff}), VGM ({vgm_cutoff}), Gate-In ({gate_in_cutoff}).",
+    )
+    reconcile_shipment_alerts(shipment_id)
+    return {"playbook": deepcopy(pb), "shipment": deepcopy(ship)}
+
+
+# --- Item 2: Reverse-Planned Timeline ---
+
+def _is_reverse_step_done(step_key: str, docs_present: set[str], milestones_done: set[str]) -> bool:
+    seq = get_milestone_sequence()
+
+    def _ms_reached(stage: str) -> bool:
+        if stage not in seq:
+            return False
+        t_idx = seq.index(stage)
+        return any(seq.index(m) >= t_idx for m in milestones_done if m in seq)
+
+    if step_key == "documents_ready":
+        return {"invoice", "packing_list"}.issubset(docs_present)
+    if step_key == "factory_pickup":
+        return _ms_reached("Pickup")
+    if step_key == "si_cutoff":
+        return "shipping_instructions" in docs_present
+    if step_key == "gate_in":
+        return _ms_reached("Gate-In")
+    if step_key == "vgm":
+        return _ms_reached("VGM Done")
+    if step_key == "shipping_bill":
+        return _ms_reached("Shipping Bill Filed") or "shipping_bill" in docs_present
+    if step_key == "leo":
+        return _ms_reached("LEO Granted")
+    return False
+
+
+def _task_covers_step(step: dict[str, Any], tasks: list[dict[str, Any]]) -> dict[str, Any] | None:
+    key = step["key"]
+    keywords = {
+        "documents_ready": ("invoice", "packing list", "documents ready"),
+        "factory_pickup": ("pickup", "stuffing", "haulage"),
+        "si_cutoff": ("shipping instructions", "si cut-off", "si submit"),
+        "gate_in": ("gate-in", "gate in"),
+        "vgm": ("vgm", "weighment"),
+        "shipping_bill": ("shipping bill", "icegate"),
+        "leo": ("leo", "let export", "customs"),
+    }.get(key, (step["label"].lower(),))
+    for t in tasks:
+        if t.get("plan_step_key") == key:
+            return t
+        title_l = t["title"].lower()
+        if any(kw in title_l for kw in keywords):
+            return t
+    return None
+
+
+def get_reverse_plan(shipment_id: str) -> dict[str, Any] | None:
+    shipment = get_shipment(shipment_id)
+    if not shipment:
+        return None
+    plan_rec = next((p for p in STORE.get("reverse_plans", []) if p["shipment_id"] == shipment_id), None)
+    if not plan_rec:
+        plan_rec = {
+            "shipment_id": shipment_id,
+            "planned_etd": shipment.get("etd_cutoff"),
+            "updated_at": _now_iso(),
+        }
+        STORE.setdefault("reverse_plans", []).append(plan_rec)
+
+    current_etd = shipment.get("etd_cutoff")
+    planned_etd = plan_rec.get("planned_etd") or current_etd
+    out_of_date = bool(current_etd and planned_etd and current_etd != planned_etd)
+
+    anchor_dt = parse_ist_datetime(planned_etd) or (datetime.now(IST) + timedelta(hours=36))
+    offset_h = int(shipment.get("simulated_offset_hours") or 0)
+    effective_now = datetime.now(IST) + timedelta(hours=offset_h)
+
+    docs_present = {d["doc_type"] for d in list_documents(shipment_id)}
+    milestones_done = {m["status"] for m in list_milestones(shipment_id)}
+    tasks = list_tasks(shipment_id)
+
+    steps_out: list[dict[str, Any]] = []
+    for cfg in rules.get_reverse_timeline_steps():
+        hrs = float(cfg.get("hours_before_etd") or 12)
+        due_dt = anchor_dt.astimezone(IST) - timedelta(hours=hrs)
+        done = _is_reverse_step_done(cfg["key"], docs_present, milestones_done)
+        existing_task = _task_covers_step(cfg, tasks)
+        overdue = (not done) and (effective_now > due_dt)
+        steps_out.append({
+            "key": cfg["key"],
+            "label": cfg["label"],
+            "hours_before_etd": hrs,
+            "due_at_iso": due_dt.isoformat(),
+            "due_at_ist": due_dt.strftime("%Y-%m-%d %H:%M IST"),
+            "owner_role": cfg.get("owner_role", "partner"),
+            "provider_category": cfg.get("provider_category", "freight_forwarder"),
+            "completed": done,
+            "has_task": existing_task is not None,
+            "task_id": existing_task["id"] if existing_task else None,
+            "task_owner": existing_task["provider_name"] if existing_task else None,
+            "overdue": overdue,
+        })
+
+    return {
+        "shipment_id": shipment_id,
+        "planned_etd": planned_etd,
+        "current_etd": current_etd,
+        "out_of_date": out_of_date,
+        "steps": steps_out,
+    }
+
+
+def recalculate_reverse_plan(shipment_id: str) -> dict[str, Any] | None:
+    shipment = get_shipment(shipment_id)
+    if not shipment:
+        return None
+    plan_rec = next((p for p in STORE.get("reverse_plans", []) if p["shipment_id"] == shipment_id), None)
+    new_etd = shipment.get("etd_cutoff")
+    if plan_rec:
+        plan_rec["planned_etd"] = new_etd
+        plan_rec["updated_at"] = _now_iso()
+    else:
+        STORE.setdefault("reverse_plans", []).append({
+            "shipment_id": shipment_id,
+            "planned_etd": new_etd,
+            "updated_at": _now_iso(),
+        })
+    log_audit_event(
+        shipment_id,
+        "exporter",
+        None,
+        shipment["exporter_name"],
+        "reverse_plan_recalculated",
+        f"Recalculated reverse timeline from revised ETD ({new_etd}).",
+    )
+    return get_reverse_plan(shipment_id)
+
+
+def create_tasks_from_reverse_plan(shipment_id: str) -> dict[str, Any] | None:
+    from app.matcher import score_candidate
+
+    plan = get_reverse_plan(shipment_id)
+    shipment = get_shipment(shipment_id)
+    if not plan or not shipment:
+        return None
+
+    assigned_tasks = list_tasks(shipment_id)
+    providers = list_providers()
+    created: list[dict[str, Any]] = []
+    skipped: list[str] = []
+
+    for step in plan["steps"]:
+        if step["completed"] or step["has_task"]:
+            reason = "already completed" if step["completed"] else "task already exists"
+            skipped.append(f"{step['label']} ({reason})")
+            continue
+
+        cat = step["provider_category"]
+        # Prefer already-assigned partner in matching category, else highest-scoring directory partner.
+        existing_match = next(
+            (t["provider_id"] for t in assigned_tasks if t.get("provider_category") == cat),
+            None,
+        )
+        if existing_match:
+            chosen_pid = existing_match
+        else:
+            pool = [p for p in providers if p["category"] == cat] or providers
+            ranked = sorted(
+                (score_candidate(p, cat, shipment["origin_port"], shipment["destination_port"], shipment["cargo_type"]) for p in pool),
+                key=lambda x: x["score"],
+                reverse=True,
+            )
+            chosen_pid = ranked[0]["provider"]["id"]
+
+        task = create_task({
+            "shipment_id": shipment_id,
+            "provider_id": chosen_pid,
+            "title": step["label"],
+            "owner_role": step["owner_role"],
+            "due_at": step["due_at_ist"],
+            "plan_step_key": step["key"],
+        })
+        created.append(task)
+
+    if created:
+        log_audit_event(
+            shipment_id,
+            "exporter",
+            None,
+            shipment["exporter_name"],
+            "reverse_plan_tasks_created",
+            f"Created {len(created)} task(s) from reverse plan; skipped {len(skipped)} step(s).",
+        )
+    return {"created_tasks": created, "skipped_steps": skipped, "plan": get_reverse_plan(shipment_id)}
+
+
+# --- Item 4: Detention & Demurrage Countdown ---
+
+def update_detention_settings(shipment_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
+    target = next((s for s in STORE["shipments"] if s["id"] == shipment_id), None)
+    if not target:
+        return None
+    if data.get("origin_free_days") is not None:
+        target["origin_free_days"] = max(0, int(data["origin_free_days"]))
+    if data.get("destination_free_days") is not None:
+        target["destination_free_days"] = max(0, int(data["destination_free_days"]))
+    if "origin_daily_charge_estimate" in data:
+        val = data["origin_daily_charge_estimate"]
+        target["origin_daily_charge_estimate"] = float(val) if val not in (None, "") else None
+    if "destination_daily_charge_estimate" in data:
+        val = data["destination_daily_charge_estimate"]
+        target["destination_daily_charge_estimate"] = float(val) if val not in (None, "") else None
+    if data.get("dd_currency"):
+        target["dd_currency"] = str(data["dd_currency"]).upper()
+    log_audit_event(
+        shipment_id,
+        "exporter",
+        None,
+        target["exporter_name"],
+        "detention_settings_updated",
+        f"Updated D&D free days (Origin {target['origin_free_days']}d / Destination {target['destination_free_days']}d).",
+    )
+    evaluate_detention_alerts(shipment_id)
+    return compute_detention_demurrage(shipment_id)
+
+
+def compute_detention_demurrage(shipment_id: str) -> dict[str, Any] | None:
+    shipment = get_shipment(shipment_id)
+    if not shipment:
+        return None
+    defaults = rules.get_detention_demurrage_defaults()
+    amber_days = float(defaults.get("amber_threshold_days", 2))
+    origin_free = int(shipment.get("origin_free_days") if shipment.get("origin_free_days") is not None else defaults.get("origin_free_days", 5))
+    dest_free = int(shipment.get("destination_free_days") if shipment.get("destination_free_days") is not None else defaults.get("destination_free_days", 7))
+    currency = shipment.get("dd_currency") or defaults.get("currency", "USD")
+
+    offset_h = int(shipment.get("simulated_offset_hours") or 0)
+    effective_now = datetime.now(IST) + timedelta(hours=offset_h)
+    milestones = list_milestones(shipment_id)
+
+    def _clock(label: str, start_stage: str, free_days: int, daily_est: float | None) -> dict[str, Any]:
+        ms = next((m for m in milestones if m["status"] == start_stage), None)
+        if not ms:
+            return {
+                "label": label,
+                "started": False,
+                "start_milestone": start_stage,
+                "started_at_ist": None,
+                "free_days_total": free_days,
+                "elapsed_days": 0.0,
+                "free_days_left": float(free_days),
+                "status": "green",
+                "daily_charge_estimate": daily_est,
+                "estimated_accrued": 0.0,
+                "currency": currency,
+                "is_estimate": True,
+            }
+        start_dt = parse_ist_datetime(ms["created_at"]) or effective_now
+        elapsed_d = max(0.0, (effective_now - start_dt).total_seconds() / 86400.0)
+        left_d = round(free_days - elapsed_d, 2)
+        if left_d <= 0:
+            st = "red"
+        elif left_d <= amber_days:
+            st = "amber"
+        else:
+            st = "green"
+        overdue_days = max(0.0, -left_d)
+        accrued = round(overdue_days * float(daily_est), 2) if (daily_est is not None and overdue_days > 0) else 0.0
+        return {
+            "label": label,
+            "started": True,
+            "start_milestone": start_stage,
+            "started_at_ist": start_dt.astimezone(IST).strftime("%Y-%m-%d %H:%M IST"),
+            "free_days_total": free_days,
+            "elapsed_days": round(elapsed_d, 2),
+            "free_days_left": left_d,
+            "status": st,
+            "daily_charge_estimate": daily_est,
+            "estimated_accrued": accrued,
+            "currency": currency,
+            "is_estimate": True,
+        }
+
+    origin_clock = _clock(
+        f"Origin Port ({shipment['origin_port']})",
+        "Gate-In",
+        origin_free,
+        shipment.get("origin_daily_charge_estimate"),
+    )
+    dest_clock = _clock(
+        f"Destination Port ({shipment['destination_port']})",
+        "Arrived",
+        dest_free,
+        shipment.get("destination_daily_charge_estimate"),
+    )
+    overall = "red" if ("red" in {origin_clock["status"], dest_clock["status"]}) else (
+        "amber" if ("amber" in {origin_clock["status"], dest_clock["status"]}) else "green"
+    )
+    return {
+        "shipment_id": shipment_id,
+        "overall_status": overall,
+        "amber_threshold_days": amber_days,
+        "currency": currency,
+        "origin": origin_clock,
+        "destination": dest_clock,
+    }
+
+
+def evaluate_detention_alerts(shipment_id: str) -> list[dict[str, Any]]:
+    dd = compute_detention_demurrage(shipment_id)
+    if not dd:
+        return []
+    existing_active = {
+        (n["trigger_type"], n["title"])
+        for n in STORE["notifications"]
+        if n["shipment_id"] == shipment_id and not n["acknowledged"]
+    }
+    created: list[dict[str, Any]] = []
+    for scope_key in ("origin", "destination"):
+        clk = dd[scope_key]
+        if not clk["started"] or clk["status"] == "green":
+            continue
+        if clk["status"] == "red":
+            sev = "critical"
+            title = f"Detention/Demurrage Free Time Exhausted · {clk['label']}"
+            est_note = (
+                f" Est. charge accrued: {clk['currency']} {clk['estimated_accrued']:,.0f} (estimate)."
+                if clk.get("daily_charge_estimate")
+                else ""
+            )
+            msg = f"Free time ({clk['free_days_total']}d) used up ({abs(clk['free_days_left']):.1f}d overdue since {clk['start_milestone']}).{est_note}"
+        else:
+            sev = "warning"
+            title = f"Detention/Demurrage Warning · {clk['label']}"
+            msg = f"Only {clk['free_days_left']:.1f} free day(s) left (<= {int(dd['amber_threshold_days'])}d threshold since {clk['start_milestone']})."
+        if ("detention_alert", title) not in existing_active:
+            created.append(create_notification(shipment_id, "detention_alert", sev, title, msg))
+    return created

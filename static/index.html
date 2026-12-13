@@ -24,14 +24,14 @@
       <a class="nav-link active" href="#dashboard" data-nav-scope="exporter">Dashboard</a>
       <a class="nav-link" href="#providers" data-nav-scope="exporter">Providers</a>
       <a class="nav-link" href="#workspace" data-nav-scope="exporter">Workspace</a>
-      <a class="nav-link" href="#partner-view" data-nav-scope="partner">Partner View</a>
+      <a class="nav-link" href="#partner-view" data-nav-scope="partner">Stakeholder View</a>
       <a class="nav-link" href="#integrations" data-nav-scope="exporter">Integrations</a>
       <a class="nav-link" href="#monitoring">Observability</a>
     </nav>
     <div class="topbar-actions">
       <div class="role-switch" role="group" aria-label="Workspace role">
         <button type="button" class="role-btn active" data-role="exporter">Exporter</button>
-        <button type="button" class="role-btn" data-role="partner">Partner</button>
+        <button type="button" class="role-btn" data-role="partner">Stakeholder</button>
       </div>
       <a class="alert-bell" href="#workspace-alerts" id="alertBellBtn" aria-label="Active alerts">
         <svg class="icon-inline" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a4 4 0 0 0-4 4v2.6L2.7 11h10.6L12 8.6V6a4 4 0 0 0-4-4zM6.5 12.5a1.5 1.5 0 0 0 3 0"/></svg>
@@ -53,7 +53,7 @@
           <b id="modeLabel">CHECKING MODE</b>
         </div>
         <h1 id="heroTitle">One workspace for<br>every <em>export shipment.</em></h1>
-        <p class="hero-description">Discover verified Indian logistics partners, raise digital service requests, match providers with Groq AI, and coordinate tasks, documents, milestones, and alerts in one shipment hub.</p>
+        <p class="hero-description">Discover verified Indian logistics stakeholders, raise digital service requests, match providers with Groq AI, and coordinate tasks, documents, milestones, and alerts in one shipment hub.</p>
 
         <aside id="firstRunGuide" class="first-run-guide" hidden aria-label="Getting started guide">
           <div class="first-run-head">
@@ -61,7 +61,7 @@
             <button type="button" id="dismissFirstRunBtn" class="quiet-button">Dismiss</button>
           </div>
           <ol class="first-run-steps">
-            <li><b>1. Find partners:</b> Discover verified forwarders/CHAs below or submit this RFQ for smart matching.</li>
+            <li><b>1. Find stakeholders:</b> Discover verified forwarders/CHAs below or submit this RFQ for smart matching.</li>
             <li><b>2. Assign tasks and share documents:</b> Compare quotes, assign tasks, and upload versioned docs in the hub.</li>
             <li><b>3. Track and fix risks:</b> Monitor the 8-step timeline, check cut-offs, and resolve document flags.</li>
           </ol>
@@ -176,7 +176,7 @@
     <section id="matchResultsSection" class="results-section" data-role-scope="exporter" aria-live="polite">
       <div class="section-head">
         <div>
-          <h2>Recommended Partners</h2>
+          <h2>Recommended Stakeholders</h2>
           <p>Ranked by trade-lane overlap, cargo fit, service category, rating, and port proximity (Groq one-line reasoning with rule-based fallback).</p>
         </div>
         <span id="matchMetaChip" class="meta-chip">Seeded Top 3</span>
@@ -290,6 +290,45 @@
         </details>
       </section>
 
+      <div class="workspace-grid" style="margin-bottom:18px">
+        <article class="ws-panel" id="workspace-reverse-plan">
+          <div class="ws-panel-head">
+            <h3>Reverse-Planned Timeline (IST)</h3>
+            <button type="button" id="createPlanTasksBtn" class="quiet-button">Create tasks from plan</button>
+          </div>
+          <div id="reversePlanOutdatedBanner" class="plan-warning-box" hidden>
+            <span><strong>Plan is out of date</strong> — ETD changed since last calculation.</span>
+            <button type="button" id="recalcPlanBtn" class="analyze-button">Recalculate</button>
+          </div>
+          <div id="reversePlanList" class="stack-list"></div>
+        </article>
+
+        <article class="ws-panel" id="workspace-detention">
+          <div class="ws-panel-head">
+            <h3>Detention &amp; Demurrage Countdown</h3>
+            <span id="ddOverallBadge" class="meta-chip ok">GREEN</span>
+          </div>
+          <div id="detentionClocksList" class="stack-list"></div>
+          <form id="detentionSettingsForm" class="compact-form" style="margin-top:10px">
+            <div class="quote-inputs-row">
+              <label class="muted-note">Origin free days
+                <input name="origin_free_days" id="ddOriginFreeInput" type="number" min="0" max="60" value="5">
+              </label>
+              <label class="muted-note">Origin daily charge (estimate)
+                <input name="origin_daily_charge_estimate" id="ddOriginChargeInput" type="number" min="0" step="0.01" placeholder="Optional USD/day">
+              </label>
+              <label class="muted-note">Dest. free days
+                <input name="destination_free_days" id="ddDestFreeInput" type="number" min="0" max="60" value="7">
+              </label>
+              <label class="muted-note">Dest. daily charge (estimate)
+                <input name="destination_daily_charge_estimate" id="ddDestChargeInput" type="number" min="0" step="0.01" placeholder="Optional USD/day">
+              </label>
+            </div>
+            <button type="submit" class="quiet-button">Save Free Days &amp; Estimates</button>
+          </form>
+        </article>
+      </div>
+
       <div class="ws-panel" id="workspace-quotes" style="margin-bottom:18px">
         <div class="ws-panel-head">
           <h3>RFQ Quotes (Side-by-Side Comparison)</h3>
@@ -297,6 +336,10 @@
         </div>
         <div id="quotesRecommendationBox" class="quote-rec-box" hidden></div>
         <div id="quotesComparisonGrid" class="quotes-grid"></div>
+        <details class="show-more-toggle" id="quoteHistoryToggle" style="margin-top:12px" hidden>
+          <summary>Rate-change history (<span id="quoteHistoryCount">0</span> older quote version(s))</summary>
+          <div id="quoteHistoryList" class="stack-list" style="margin-top:8px"></div>
+        </details>
       </div>
 
       <div class="workspace-grid" style="margin-bottom:18px">
@@ -357,7 +400,7 @@
             </select>
             <input name="filename" placeholder="Filename (auto-filled if file picked)">
             <select name="access_level">
-              <option value="shared_with_assigned_partners">Shared with Assigned Partners</option>
+              <option value="shared_with_assigned_partners">Shared with Assigned Stakeholders</option>
               <option value="exporter_only">Exporter Only</option>
             </select>
             <input type="file" name="file" id="vaultFileInput">
@@ -373,7 +416,7 @@
           </div>
           <div id="messageThreadList" class="message-thread"></div>
           <form id="postMessageForm" class="inline-chat-form">
-            <input name="body" required placeholder="Message partners on this shipment...">
+            <input name="body" required placeholder="Message stakeholders on this shipment...">
             <label class="query-check"><input type="checkbox" name="is_query"> Query</label>
             <button type="submit" class="quiet-button">Send</button>
           </form>
@@ -386,17 +429,24 @@
           </div>
           <form id="simulateAlertForm" class="compact-form">
             <select name="trigger_type">
-              <option value="customs_hold">Customs Hold</option>
               <option value="vessel_delay">Vessel Delay</option>
+              <option value="port_congestion">Port Congestion</option>
+              <option value="customs_hold">Customs Hold</option>
+              <option value="route_disruption">Route Disruption</option>
+              <option value="container_shortage">Container Shortage</option>
               <option value="cutoff_missed">Missed VGM / SI Cut-off</option>
               <option value="rate_change">Freight Rate Change</option>
             </select>
-            <input name="message" required placeholder="Alert details (e.g. Vessel delayed by 24h at JNPT)">
-            <button type="submit" class="quiet-button">Trigger Alert</button>
+            <div class="quote-inputs-row">
+              <input name="delay_hours" type="number" min="0" max="720" value="24" placeholder="Delay hours (default 24)">
+              <input name="message" required placeholder="Details (e.g. Feeder vessel delayed by 24h at JNPT)">
+            </div>
+            <button type="submit" class="analyze-button">Trigger Alert &amp; Run Playbook</button>
           </form>
           <div id="shipmentAlertsList" class="stack-list"></div>
         </article>
       </div>
+      <section id="disruptionPlaybookPanel" class="ws-panel playbook-panel" style="margin-top:18px" hidden aria-live="polite"></section>
       <section id="rulesPanel" class="ws-panel rules-panel" style="margin-top:18px" aria-label="Active Compliance Rules">
         <div class="ws-panel-head">
           <h3>Active Rules (<code>rules.json</code> · Read-Only)</h3>
@@ -407,7 +457,7 @@
         </div>
       </section>
       <details class="show-more-toggle" style="margin-top:14px">
-        <summary>Show more · Partner &amp; Document Audit Log (<span id="auditCountChip">0 events</span>)</summary>
+        <summary>Show more · Stakeholder &amp; Document Audit Log (<span id="auditCountChip">0 events</span>)</summary>
         <div class="ws-panel" id="workspace-audit" style="margin-top:10px">
           <div id="workspaceAuditList" class="stack-list"></div>
         </div>
@@ -416,12 +466,12 @@
 
     <section id="partner-view" class="workbench-section" data-role-scope="partner" hidden aria-labelledby="partnerViewTitle">
       <div id="partnerBanner" class="partner-banner" role="status">
-        <strong>Partner view of shipment XPT-2026-104 (simulated)</strong>
+        <strong>Stakeholder view of shipment XPT-2026-104 (simulated)</strong>
         <span>Scoped to your assigned shipments, tasks, milestones, queries, and shared documents.</span>
       </div>
       <div class="section-head">
         <div>
-          <h2 id="partnerViewTitle" data-i18n="title">Logistics Partner Collaboration Desk</h2>
+          <h2 id="partnerViewTitle" data-i18n="title">Logistics Stakeholder Collaboration Desk</h2>
           <p data-i18n="subtitle">View your assigned shipments and tasks, update milestones, raise queries, and upload documents into the shared vault.</p>
         </div>
         <div class="partner-head-controls">
@@ -430,7 +480,7 @@
             <button type="button" class="lang-switch-btn" data-lang="hi">हिन्दी</button>
           </div>
           <label class="field partner-picker">
-            <span data-i18n="active_partner">Active Partner Account</span>
+            <span data-i18n="active_partner">Active Stakeholder Account</span>
             <select id="partnerIdentitySelect"></select>
           </label>
         </div>
@@ -500,7 +550,7 @@
             </select>
             <input type="file" name="file" id="partnerDocFileInput">
             <input name="filename" placeholder="Filename (auto-filled if file picked)">
-            <button type="submit" class="quiet-button" data-i18n="btn_upload_doc">Upload Partner Document</button>
+            <button type="submit" class="quiet-button" data-i18n="btn_upload_doc">Upload Stakeholder Document</button>
           </form>
           <span id="partnerDocResult" class="muted-note"></span>
           <div id="partnerSharedDocsList" class="stack-list"></div>
@@ -541,8 +591,8 @@
     <section id="integrations" class="source-section" data-role-scope="exporter" aria-labelledby="integrationsTitle">
       <div class="section-head">
         <div>
-          <h2 id="integrationsTitle">API &amp; Non-API Partner Connectivity</h2>
-          <p>Partners connect via real-time API push, CSV/Excel batch import, or zero-login magic links.</p>
+          <h2 id="integrationsTitle">API &amp; Non-API Stakeholder Connectivity</h2>
+          <p>Stakeholders connect via real-time API push, CSV/Excel batch import, or zero-login magic links.</p>
         </div>
       </div>
       <div id="integrationCardsGrid" class="integration-grid"></div>
@@ -611,7 +661,7 @@
 
   <footer class="footer">
     <a class="brand" href="#dashboard"><span class="brand-mark small-mark" aria-hidden="true"><svg viewBox="0 0 36 36"><circle cx="12" cy="12" r="5"/><circle cx="24" cy="12" r="5"/><circle cx="12" cy="24" r="5"/><circle cx="24" cy="24" r="5"/></svg></span><span>xportpro<span class="brand-light"> / ps 01 msme logistics</span></span></a>
-    <span>One shipment hub for Indian MSME exporters &amp; logistics partners</span>
+    <span>One shipment hub for Indian MSME exporters &amp; logistics stakeholders</span>
     <a href="#monitoring">Telemetry &amp; Traces</a>
   </footer>
 </body>

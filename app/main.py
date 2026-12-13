@@ -63,7 +63,35 @@ class QuoteCreateRequest(BaseModel):
     currency: str = Field(default="USD", min_length=3, max_length=8)
     transit_days: int = Field(ge=1, le=120)
     validity_days: int = Field(default=7, ge=1, le=90)
+    expires_at: str | None = Field(default=None, max_length=60)
     notes: str = Field(default="", max_length=500)
+
+
+class RateChangeRequest(BaseModel):
+    new_price: float = Field(gt=0)
+    notes: str = Field(default="", max_length=500)
+
+
+class DisruptionPlaybookRequest(BaseModel):
+    alert_type: str = Field(
+        pattern="^(vessel_delay|port_congestion|customs_hold|route_disruption|container_shortage)$"
+    )
+    delay_hours: int = Field(default=24, ge=0, le=720)
+    message: str = Field(default="", max_length=1000)
+
+
+class ConfirmCutoffsRequest(BaseModel):
+    si_cutoff: str = Field(min_length=1, max_length=80)
+    vgm_cutoff: str = Field(min_length=1, max_length=80)
+    gate_in_cutoff: str = Field(min_length=1, max_length=80)
+
+
+class DetentionSettingsRequest(BaseModel):
+    origin_free_days: int | None = Field(default=None, ge=0, le=60)
+    destination_free_days: int | None = Field(default=None, ge=0, le=60)
+    origin_daily_charge_estimate: float | None = Field(default=None, ge=0)
+    destination_daily_charge_estimate: float | None = Field(default=None, ge=0)
+    dd_currency: str | None = Field(default=None, min_length=3, max_length=8)
 
 
 class MatchRequest(BaseModel):
@@ -108,7 +136,7 @@ class MessageCreateRequest(BaseModel):
 class NotificationCreateRequest(BaseModel):
     shipment_id: str = Field(min_length=1, max_length=80)
     trigger_type: str = Field(
-        pattern="^(cutoff_approaching|cutoff_missed|customs_hold|vessel_delay|rate_change|missing_doc|unacknowledged_task)$"
+        pattern="^(cutoff_approaching|cutoff_missed|customs_hold|vessel_delay|port_congestion|route_disruption|container_shortage|rate_change|missing_doc|unacknowledged_task|detention_alert)$"
     )
     severity: str = Field(default="warning", pattern="^(info|warning|critical)$")
     title: str = Field(min_length=1, max_length=160)
@@ -128,7 +156,7 @@ class DocumentAccessRequest(BaseModel):
 
 
 class SimulateTimeRequest(BaseModel):
-    hours: int = Field(default=6, ge=1, le=72)
+    hours: int = Field(default=6, ge=1, le=240)
 
 
 class AssistantChatRequest(BaseModel):
@@ -159,7 +187,7 @@ def _get_actor(request: Request) -> tuple[str, str | None]:
         or request.query_params.get("role")
         or "exporter"
     ).strip().lower()
-    role = "partner" if raw_role == "partner" else "exporter"
+    role = "partner" if raw_role in {"partner", "stakeholder"} else "exporter"
     provider_id = (
         request.headers.get("X-Provider-Id")
         or request.query_params.get("provider_id")
@@ -176,7 +204,7 @@ def _require_exporter(role: str) -> None:
 def _require_assigned_partner(role: str, provider_id: str | None, shipment_id: str) -> str | None:
     if role == "partner":
         if not provider_id or not db.is_partner_assigned(shipment_id, provider_id):
-            raise HTTPException(status_code=403, detail="Partner is not assigned to this shipment.")
+            raise HTTPException(status_code=403, detail="Stakeholder is not assigned to this shipment.")
         return provider_id
     return provider_id
 
@@ -319,6 +347,7 @@ async def get_shipment_workspace(shipment_id: str, request: Request):
         "shipment": shipment,
         "service_requests": db.list_service_requests(sid),
         "quotes": quotes,
+        "quote_history": ([] if role == "partner" else db.list_quote_history(sid)),
         "matches": matches,
         "tasks": tasks,
         "documents": docs,
@@ -326,7 +355,10 @@ async def get_shipment_workspace(shipment_id: str, request: Request):
         "messages": db.list_messages(sid),
         "notifications": db.list_notifications(sid),
         "audit_logs": audit_logs,
-        "milestone_sequence": db.MILESTONE_SEQUENCE,
+        "disruptions": db.list_disruptions(sid),
+        "reverse_plan": db.get_reverse_plan(sid),
+        "detention_demurrage": db.compute_detention_demurrage(sid),
+        "milestone_sequence": db.get_milestone_sequence(),
     }
 
 
@@ -397,7 +429,10 @@ async def post_select_quote(quote_id: str, request: Request):
     _require_exporter(role)
     started = time.perf_counter()
     with tracer.start_as_current_span("span.quote_select") as span:
-        result = db.select_quote(quote_id)
+        try:
+            result = db.select_quote(quote_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         if not result:
             raise HTTPException(status_code=404, detail="Quote was not found.")
         latency = round((time.perf_counter() - started) * 1000, 2)
@@ -405,6 +440,31 @@ async def post_select_quote(quote_id: str, request: Request):
         span.set_attribute("provider.id", result["quote"]["provider_id"])
         telemetry["latency"].record(latency, {"stage": "span.quote_select"})
         return {**result, "trace_id": _current_trace_id()}
+
+
+@app.post("/api/quotes/{quote_id}/rate-change")
+async def post_quote_rate_change(quote_id: str, payload: RateChangeRequest, request: Request):
+    role, actor_provider_id = _get_actor(request)
+    existing = next((q for q in db.STORE["quotes"] if q["id"] == quote_id), None)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Quote was not found.")
+    actor_name = "Exporter"
+    if role == "partner":
+        _require_assigned_partner(role, actor_provider_id, existing["shipment_id"])
+        if existing["provider_id"] != actor_provider_id:
+            raise HTTPException(status_code=403, detail="Partners can only update rates on their own quotes.")
+        prov = db.get_provider(actor_provider_id)
+        actor_name = prov["name"] if prov else actor_provider_id
+
+    result = db.apply_quote_rate_change(
+        quote_id=quote_id,
+        new_price=payload.new_price,
+        actor_role=role,
+        actor_id=actor_provider_id,
+        actor_name=actor_name,
+        notes=payload.notes,
+    )
+    return {**result, "trace_id": _current_trace_id()}
 
 
 # --- 3. Smart Partner Matching (Groq AI + Rule-Based Fallback + Chaos Toggle) ---
@@ -899,6 +959,124 @@ async def get_configured_rules():
     return rules.get_active_rules()
 
 
+# --- Items 1, 2, 4: Disruption Playbook, Reverse-Planned Timeline & D&D Countdown ---
+
+@app.get("/api/shipments/{shipment_id}/disruptions")
+async def get_shipment_disruptions(shipment_id: str, request: Request):
+    shipment = _require_shipment(shipment_id)
+    role, provider_id = _get_actor(request)
+    if role == "partner":
+        _require_assigned_partner(role, provider_id, shipment["id"])
+    return {"disruptions": db.list_disruptions(shipment["id"])}
+
+
+@app.post("/api/shipments/{shipment_id}/disruption-playbook")
+async def post_disruption_playbook(shipment_id: str, payload: DisruptionPlaybookRequest, request: Request):
+    role, _ = _get_actor(request)
+    _require_exporter(role)
+    shipment = _require_shipment(shipment_id)
+    started = time.perf_counter()
+    with tracer.start_as_current_span("span.disruption_playbook") as span:
+        orig_etd = shipment.get("etd_cutoff") or db._cutoff_str(36)
+        rev_etd = db._shift_ist_str(orig_etd, payload.delay_hours)
+        summary_text, summary_source = await assistant.summarize_disruption(
+            shipment["reference_code"],
+            payload.alert_type,
+            payload.delay_hours,
+            payload.message,
+            orig_etd,
+            rev_etd,
+        )
+        playbook = db.trigger_disruption_playbook(
+            shipment_id=shipment["id"],
+            alert_type=payload.alert_type,
+            delay_hours=payload.delay_hours,
+            message=payload.message,
+            summary_text=summary_text,
+            summary_source=summary_source,
+        )
+        latency = round((time.perf_counter() - started) * 1000, 2)
+        span.set_attribute("shipment.id", shipment["id"])
+        span.set_attribute("disruption.type", payload.alert_type)
+        span.set_attribute("disruption.delay_hours", payload.delay_hours)
+        telemetry["latency"].record(latency, {"stage": "span.disruption_playbook"})
+        return {
+            "playbook": playbook,
+            "shipment": db.get_shipment(shipment["id"]),
+            "reverse_plan": db.get_reverse_plan(shipment["id"]),
+            "latency_ms": latency,
+            "trace_id": _current_trace_id(),
+        }
+
+
+@app.post("/api/shipments/{shipment_id}/disruption-playbook/{playbook_id}/confirm-cutoffs")
+async def post_confirm_disruption_cutoffs(
+    shipment_id: str,
+    playbook_id: str,
+    payload: ConfirmCutoffsRequest,
+    request: Request,
+):
+    role, _ = _get_actor(request)
+    _require_exporter(role)
+    shipment = _require_shipment(shipment_id)
+    res = db.confirm_disruption_cutoffs(
+        shipment["id"],
+        playbook_id,
+        payload.si_cutoff,
+        payload.vgm_cutoff,
+        payload.gate_in_cutoff,
+    )
+    if not res:
+        raise HTTPException(status_code=404, detail="Disruption playbook was not found.")
+    return res
+
+
+@app.get("/api/shipments/{shipment_id}/reverse-plan")
+async def get_shipment_reverse_plan(shipment_id: str, request: Request):
+    shipment = _require_shipment(shipment_id)
+    role, provider_id = _get_actor(request)
+    if role == "partner":
+        _require_assigned_partner(role, provider_id, shipment["id"])
+    return db.get_reverse_plan(shipment["id"])
+
+
+@app.post("/api/shipments/{shipment_id}/reverse-plan/recalculate")
+async def post_recalculate_reverse_plan(shipment_id: str, request: Request):
+    role, _ = _get_actor(request)
+    _require_exporter(role)
+    shipment = _require_shipment(shipment_id)
+    return db.recalculate_reverse_plan(shipment["id"])
+
+
+@app.post("/api/shipments/{shipment_id}/reverse-plan/create-tasks")
+async def post_create_tasks_from_reverse_plan(shipment_id: str, request: Request):
+    role, _ = _get_actor(request)
+    _require_exporter(role)
+    shipment = _require_shipment(shipment_id)
+    return db.create_tasks_from_reverse_plan(shipment["id"])
+
+
+@app.get("/api/shipments/{shipment_id}/detention")
+async def get_shipment_detention(shipment_id: str, request: Request):
+    shipment = _require_shipment(shipment_id)
+    role, provider_id = _get_actor(request)
+    if role == "partner":
+        _require_assigned_partner(role, provider_id, shipment["id"])
+    return db.compute_detention_demurrage(shipment["id"])
+
+
+@app.patch("/api/shipments/{shipment_id}/detention-settings")
+async def patch_shipment_detention_settings(
+    shipment_id: str,
+    payload: DetentionSettingsRequest,
+    request: Request,
+):
+    role, _ = _get_actor(request)
+    _require_exporter(role)
+    shipment = _require_shipment(shipment_id)
+    return db.update_detention_settings(shipment["id"], payload.model_dump(exclude_unset=True))
+
+
 @app.get("/api/shipments/{shipment_id}/export")
 async def export_shipment_summary(
     shipment_id: str,
@@ -960,6 +1138,13 @@ async def public_buyer_tracking_page(token: str):
         f'<small>{html.escape(m["created_at"][:16].replace("T", " "))} IST</small></div>'
         for m in reversed(milestones)
     ) or '<p class="muted">Awaiting initial milestone update.</p>'
+    delay_banner = ""
+    if shipment.get("buyer_delay_note"):
+        delay_banner = (
+            f'<div style="margin:12px 0;padding:10px 12px;border-radius:8px;'
+            f'border:1px solid #edac7180;background:#3a2711;color:#ffe2be;font-size:13px">'
+            f'<strong>Schedule Advisory:</strong> {html.escape(shipment["buyer_delay_note"])}</div>'
+        )
 
     page = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -994,6 +1179,7 @@ h1{{margin:0;font-size:22px}} .muted{{color:#a4b8b3;font-size:13px}}
     <span class="pill">{html.escape(shipment["status"])}</span>
   </div>
   <div class="steps">{steps_html}</div>
+  {delay_banner}
   <div id="buyer-map"></div>
 </div>
 <div class="card">
@@ -1114,12 +1300,13 @@ def _load_i18n(lang: str) -> tuple[str, dict[str, Any]]:
         return chosen, {}
 
 
+@app.get("/stakeholder/{token}", response_class=HTMLResponse)
 @app.get("/partner/{token}", response_class=HTMLResponse)
 async def partner_magic_link_page(token: str, lang: str = Query(default="en")):
-    """Serve a zero-login mobile-friendly 8-milestone update portal for non-API partners."""
+    """Serve a zero-login mobile-friendly 8-milestone update portal for non-API stakeholders."""
     integ = db.get_integration_by_token(token)
     if not integ or not integ.get("provider"):
-        raise HTTPException(status_code=404, detail="Magic partner link is invalid or expired.")
+        raise HTTPException(status_code=404, detail="Magic stakeholder link is invalid or expired.")
     chosen_lang, tr = _load_i18n(lang)
     status_tr = tr.get("statuses", {})
     ms_tr = tr.get("milestones", {})
@@ -1151,7 +1338,7 @@ async def partner_magic_link_page(token: str, lang: str = Query(default="en")):
 
     page = f"""<!doctype html>
 <html lang="{chosen_lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>XportPRO Partner Quick Update | {html.escape(provider["name"])}</title>
+<title>XportPRO Stakeholder Quick Update | {html.escape(provider["name"])}</title>
 <style>
 body{{margin:0;background:#061114;color:#f1f7f4;font-family:system-ui,sans-serif;padding:18px;line-height:1.5}}
 .card{{max-width:560px;margin:0 auto;background:#0a1b1d;border:1px solid rgba(208,240,229,.22);border-radius:14px;padding:20px}}
@@ -1170,14 +1357,14 @@ button{{margin-top:16px;width:100%;padding:12px;border:0;border-radius:8px;backg
 <div class="topbar">
   <span class="pill">{html.escape(title_text)} · {html.escape(provider["category"].replace("_", " ").title())}</span>
   <div class="lang-links">
-    <a class="lang-btn {"active" if chosen_lang == "en" else ""}" href="/partner/{html.escape(token)}?lang=en">English</a>
-    <a class="lang-btn {"active" if chosen_lang == "hi" else ""}" href="/partner/{html.escape(token)}?lang=hi">हिन्दी</a>
+    <a class="lang-btn {"active" if chosen_lang == "en" else ""}" href="/stakeholder/{html.escape(token)}?lang=en">English</a>
+    <a class="lang-btn {"active" if chosen_lang == "hi" else ""}" href="/stakeholder/{html.escape(token)}?lang=hi">हिन्दी</a>
   </div>
 </div>
 <h1>{html.escape(provider["name"])}</h1>
 <p>{html.escape(sub_text)}</p>
 <ul>{task_items}</ul>
-<form method="post" action="/partner/{html.escape(token)}">
+<form method="post" action="/stakeholder/{html.escape(token)}">
 <label>{html.escape(lbl_ship)}</label><select name="shipment_id">{ship_options}</select>
 <label>{html.escape(lbl_ms)}</label>
 <select name="status">{milestone_options}</select>
@@ -1188,11 +1375,12 @@ button{{margin-top:16px;width:100%;padding:12px;border:0;border-radius:8px;backg
     return HTMLResponse(content=page)
 
 
+@app.post("/stakeholder/{token}")
 @app.post("/partner/{token}")
 async def partner_magic_link_submit(token: str, request: Request):
     integ = db.get_integration_by_token(token)
     if not integ or not integ.get("provider"):
-        raise HTTPException(status_code=404, detail="Magic partner link is invalid or expired.")
+        raise HTTPException(status_code=404, detail="Magic stakeholder link is invalid or expired.")
     provider = integ["provider"]
     content_type = (request.headers.get("content-type") or "").lower()
     if "application/json" in content_type:
@@ -1218,7 +1406,7 @@ async def partner_magic_link_submit(token: str, request: Request):
         content=f"<html><body style='background:#061114;color:#f1f7f4;font-family:system-ui;padding:32px'>"
         f"<h2>Update recorded for {html.escape(shipment['reference_code'])}</h2>"
         f"<p>{html.escape(provider['name'])} marked milestone as <b>{html.escape(milestone['status'])}</b> at {html.escape(location)}.</p>"
-        f"<a href='/partner/{html.escape(token)}' style='color:#a8f1d4'>Submit another update</a></body></html>"
+        f"<a href='/stakeholder/{html.escape(token)}' style='color:#a8f1d4'>Submit another update</a></body></html>"
     )
 
 

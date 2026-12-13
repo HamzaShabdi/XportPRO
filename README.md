@@ -1,13 +1,13 @@
 # XportPRO — PS 01: Digital Logistics Service Provider Connectivity & Collaboration Platform
 
-An integrated, shipment-centric digital workspace built for Indian MSME exporters (5–10 containers/month, 1–2 staff, 4–6 logistics partners per shipment) to replace fragmented WhatsApp, phone, and email coordination.
+An integrated, shipment-centric digital workspace built for Indian MSME exporters (5–10 containers/month, 1–2 staff, 4–6 logistics stakeholders per shipment) to replace fragmented WhatsApp, phone, and email coordination.
 
 ---
 
 ## Problem Statement (PS 01)
 
 **Title:** Digital Logistics Service Provider Connectivity & Collaboration Platform  
-**Goal:** Connect Indian MSME exporters with verified logistics service providers (freight forwarders, customs brokers, transporters, shipping lines, and warehouses) inside **one shipment-centric workspace** for service discovery, AI partner matching, task collaboration, versioned document sharing, milestone tracking, exception alerts, and multi-channel partner integration.
+**Goal:** Connect Indian MSME exporters with verified logistics service providers (freight forwarders, customs brokers, transporters, shipping lines, and warehouses) inside **one shipment-centric workspace** for service discovery, AI stakeholder matching, task collaboration, versioned document sharing, milestone tracking, exception alerts, and multi-channel stakeholder integration.
 
 ---
 
@@ -23,21 +23,21 @@ An integrated, shipment-centric digital workspace built for Indian MSME exporter
 
 ## The 8 Core Capabilities
 
-1. **Service Provider Discovery:** Searchable, filterable directory of verified Indian logistics partners (category, port/city, trade lanes, cargo types, rating, verified badge, integration readiness).
+1. **Service Provider Discovery:** Searchable, filterable directory of verified Indian logistics stakeholders (category, port/city, trade lanes, cargo types, rating, verified badge, integration readiness).
 2. **Digital Service Requests (RFQs):** Raise freight, customs clearance, haulage, shipping line, or warehousing requests tied directly to a `shipment_id`.
-3. **Smart Partner Matching (Groq AI):** Filters real/seeded providers by category, trade lane, and cargo type, then uses Groq to rank the top 3 with plain-English reasoning and confidence scores (never invents providers).
+3. **Smart Stakeholder Matching (Groq AI):** Filters real/seeded providers by category, trade lane, and cargo type, then uses Groq to rank the top 3 with plain-English reasoning and confidence scores (never invents providers).
 4. **Collaborative Shipment Workspace:** Single hub per shipment showing assigned tasks with clear provider ownership, status transitions (`assigned` → `acknowledged` → `in_progress` → `completed`), and due cut-offs.
 5. **Document Connectivity:** Versioned per-shipment Document Vault (`v1`, `v2`, ...) for Commercial Invoices, Packing Lists, Shipping Instructions, Shipping Bills, and Transport Docs with access control (`shared_with_assigned_partners` / `exporter_only`) and audit trails.
-6. **Status & Milestone Updates:** Partners push milestones (`Dispatched`, `In Transit`, `Delivered`, gate-in, customs cleared) reflected on the live Leaflet port-to-port route map.
+6. **Status & Milestone Updates:** Stakeholders push milestones (`Pickup`, `Gate-In`, `VGM Done`, `Shipping Bill Filed`, `LEO Granted`, `Loaded`, `Sailed`, `Arrived`) reflected on the live Leaflet port-to-port route map.
 7. **Communication & Exception Notifications:** Per-shipment message/query thread plus automated and manual exception triggers (`cutoff_missed`, `customs_hold`, `vessel_delay`, `rate_change`, `missing_doc`, `unacknowledged_task`).
-8. **API & System Connectivity:** Supports (a) REST API push (`POST /api/provider/update`), (b) CSV/Excel `.xlsx` batch import (`POST /api/provider/import`), and (c) zero-login Magic Link portal (`GET/POST /partner/{token}`) for small transporters and warehouses.
+8. **API & System Connectivity:** Supports (a) REST API push (`POST /api/provider/update`), (b) CSV/Excel `.xlsx` batch import (`POST /api/provider/import`), and (c) zero-login Magic Link portal (`GET/POST /stakeholder/{token}` and `/partner/{token}`) for small transporters and warehouses.
 
 ---
 
 ## Two Roles
 
-- **Exporter:** Creates shipments, raises RFQs, runs Groq AI partner matching, assigns tasks, shares versioned documents, monitors milestones/map, and acknowledges exception alerts.
-- **Logistics Partner:** Views assigned tasks, acknowledges/completes work, updates milestones, uploads documents, raises shipment queries, and syncs via API, CSV/Excel, or Magic Link.
+- **Exporter:** Creates shipments, raises RFQs, runs Groq AI stakeholder matching, assigns tasks, shares versioned documents, monitors milestones/map, and acknowledges exception alerts.
+- **Logistics Stakeholder:** Views assigned tasks, acknowledges/completes work, updates milestones, uploads documents, raises shipment queries, and syncs via API, CSV/Excel, or Magic Link.
 
 ---
 
@@ -200,7 +200,7 @@ CREATE TABLE IF NOT EXISTS public.provider_integrations (
 | `GET` / `POST` | `/api/shipments` | List or create shipments |
 | `GET` | `/api/shipments/{shipment_id}` | Full shipment hub state (tasks, docs, milestones, messages, alerts) |
 | `GET` / `POST` | `/api/service-requests` | List or raise digital RFQs |
-| `POST` | `/api/match` | Groq Smart Partner Matching (`span.smart_match`) |
+| `POST` | `/api/match` | Groq Smart Stakeholder Matching (`span.smart_match`) |
 | `GET` / `POST` | `/api/tasks` | List or assign tasks to providers |
 | `PATCH` | `/api/tasks/{task_id}` | Acknowledge, start, or complete a task |
 | `GET` / `POST` | `/api/documents` | List or upload versioned shipment documents (`span.document_share`) |
@@ -212,9 +212,9 @@ CREATE TABLE IF NOT EXISTS public.provider_integrations (
 | `PATCH` | `/api/notifications/{id}/ack` | Acknowledge an exception alert |
 | `POST` | `/api/shipments/{id}/check-exceptions` | Auto-detect missing required docs & unacknowledged tasks |
 | `GET` | `/api/integrations` | Provider integration status & magic links |
-| `POST` | `/api/provider/update` | API push webhook for connected partners (`span.provider_import`) |
+| `POST` | `/api/provider/update` | API push webhook for connected stakeholders (`span.provider_import`) |
 | `POST` | `/api/provider/import` | CSV / Excel (`.xlsx`) batch milestone import (`span.provider_import`) |
-| `GET` / `POST` | `/partner/{token}` | Zero-login magic-link update portal for non-API partners |
+| `GET` / `POST` | `/stakeholder/{token}` | Zero-login magic-link update portal for non-API stakeholders |
 
 ---
 
@@ -223,7 +223,7 @@ CREATE TABLE IF NOT EXISTS public.provider_integrations (
 1. **Exporter Dashboard:** Show `XPT-2026-104` and the open exception alerts (`Missing Shipping Bill`, `Unacknowledged CHA task`).
 2. **New Shipment + Groq AI Match:** Fill the top form (e.g. *Mundra → Rotterdam*, *Ceramics*, *Customs Broker*) and click **Create Shipment & Match AI**. Show the top 3 ranked verified providers with Groq's reasoning and click **Assign Task**.
 3. **Shipment Workspace Hub:** Advance the live map (`In Transit` → `Delivered`), upload a new version of a document (`v1` → `v2` + audit trail), post a message, and click **Auto-Check Cut-offs & Docs**.
-4. **Partner Role & Connectivity:** Switch the topbar toggle to **Partner**, acknowledge a task, then scroll to **Integrations** and open a **Magic Link** (`/partner/tok-deccan-05`) or send an API Push.
+4. **Stakeholder Role & Connectivity:** Switch the topbar toggle to **Stakeholder**, acknowledge a task, then scroll to **Integrations** and open a **Magic Link** (`/stakeholder/tok-deccan-05`) or send an API Push.
 5. **Observability:** Scroll to **Observability** to inspect live OpenTelemetry spans (`span.smart_match`, `span.milestone_update`, `span.notification_trigger`, `span.provider_import`), latency, tokens, and cost.
 
 ---
