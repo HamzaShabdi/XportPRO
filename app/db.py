@@ -20,50 +20,97 @@ try:
 except Exception:
     IST = timezone(timedelta(hours=5, minutes=30), "IST")
 
-load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
+load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=False)
 
 logger = logging.getLogger("xportpro.db")
 _SUPABASE_WARNED = {"init": False, "write": False, "health": False}
 
-SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()
-SUPABASE_KEY = (
-    os.getenv("SUPABASE_KEY", "").strip()
-    or os.getenv("SUPABASE_ANON_KEY", "").strip()
-    or os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
-)
+
+def _read_supabase_credentials() -> tuple[str, str]:
+    url = os.getenv("SUPABASE_URL", "").strip().strip('"').strip("'").rstrip("/")
+    key = (
+        os.getenv("SUPABASE_KEY", "").strip()
+        or os.getenv("SUPABASE_ANON_KEY", "").strip()
+        or os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    ).strip('"').strip("'")
+    return url, key
+
+
+SUPABASE_URL, SUPABASE_KEY = _read_supabase_credentials()
 supabase = None
 SUPABASE_AVAILABLE = False
 
-if SUPABASE_URL and SUPABASE_KEY:
+
+def _init_supabase_client():
+    global supabase, SUPABASE_AVAILABLE, SUPABASE_URL, SUPABASE_KEY
+    SUPABASE_URL, SUPABASE_KEY = _read_supabase_credentials()
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        supabase = None
+        SUPABASE_AVAILABLE = False
+        return None
     try:
         from supabase import create_client
 
         supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
         SUPABASE_AVAILABLE = True
+        return supabase
     except Exception as exc:
+        supabase = None
+        SUPABASE_AVAILABLE = False
         if not _SUPABASE_WARNED["init"]:
             _SUPABASE_WARNED["init"] = True
             logger.debug("Supabase initialization skipped (%s); using local fallback.", type(exc).__name__)
+        return None
+
+
+_init_supabase_client()
 
 
 def check_db_connection() -> str:
     """Verify live Supabase reachability without throwing; return 'supabase' or 'local_fallback'."""
     global SUPABASE_AVAILABLE
-    if supabase is None:
+    client = supabase
+    if client is None:
+        client = _init_supabase_client()
+    if client is None:
         SUPABASE_AVAILABLE = False
         return "local_fallback"
+
     try:
-        supabase.table("shipments").select("id").limit(1).execute()
+        client.table("shipments").select("id").limit(1).execute()
         SUPABASE_AVAILABLE = True
         return "supabase"
     except Exception as exc:
+        # Distinguish a real network/auth failure from an empty/missing table (e.g. PGRST205 before SQL setup).
+        url, key = _read_supabase_credentials()
+        exc_name = type(exc).__name__
+        if url and key and exc_name == "APIError":
+            try:
+                import httpx
+
+                resp = httpx.get(
+                    f"{url}/rest/v1/",
+                    headers={"apikey": key, "Authorization": f"Bearer {key}"},
+                    timeout=5.0,
+                )
+                if resp.status_code < 400:
+                    SUPABASE_AVAILABLE = True
+                    return "supabase"
+            except Exception:
+                pass
+
         SUPABASE_AVAILABLE = False
         if not _SUPABASE_WARNED["health"]:
             _SUPABASE_WARNED["health"] = True
-            logger.debug("Supabase health check failed (%s); using local fallback.", type(exc).__name__)
+            logger.debug("Supabase health check failed (%s); using local fallback.", exc_name)
         return "local_fallback"
 
-FALLBACK_DB_PATH = Path(__file__).resolve().parent / "local_fallback.db"
+
+FALLBACK_DB_PATH = (
+    Path("/tmp/xportpro_local_fallback.db")
+    if os.getenv("VERCEL")
+    else Path(__file__).resolve().parent / "local_fallback.db"
+)
 
 
 def _init_sqlite_fallback() -> None:

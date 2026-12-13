@@ -1,0 +1,105 @@
+--- Page 1 ---
+AI Triage Agent - Security Plan
+Dec 9, 2026  ·  sarers
+The highest risks are a leaked API key causing runaway cost, prompt injection through
+user messages, and sensitive data leaking into telemetry. Each has a specific control
+below.
+Threat model
+Threat Impact Likelihood Control
+OpenAI key leaked or
+endpoint abused
+Unbounded spend Medium Access key gate, per-IP
+rate limit, OpenAI project
+budget cap, secrets only
+in env
+Prompt injection in
+the user message
+Wrong intent, policy
+bypass, system prompt
+leak
+High Delimited input, strict
+JSON output schema,
+guardrail step, no secrets
+in prompts
+Toxic or hallucinated
+reply shown to user
+Reputation harm Medium check_safety  step with
+fallback reply
+PII or secrets sent to
+traces and metrics
+Privacy breach, vendor
+exposure
+Medium Do not record message or
+reply text as span
+attributes; redact emails
+and phone numbers
+Demo endpoints left
+on
+Anyone can degrade the
+service
+Medium DEMO_MODE  off by default;
+scope check; disable after
+demo
+Brute-forcing the
+access key
+Unauthorized use Medium 5 attempts per minute per
+IP, long random key,
+constant-time compare
+Dependency or
+supply-chain issue
+Code compromise Low Pinned versions, lockfile,
+pip-audit  before the
+demo
+1 / 3
+--- Page 2 ---
+Controls by area
+Secrets
+Keep keys in environment variables or the host secret store; never commit them. Add
+.env  to .gitignore  and scan the repo with a secret scanner before pushing.
+Use a dedicated OpenAI project key with a hard monthly budget limit and a Grafana
+OTLP token with write-only scope.
+Input and output handling
+Cap message length (for example 1,000 characters) and reject empty or binary input.
+Wrap user text in clear delimiters and instruct the model to treat it as data. Require
+JSON output for steps 1 and 3 and validate it; on parse failure, default to the safest
+path (intent unknown, reply blocked).
+Escape all model output before rendering in the browser.
+LLM guardrail behaviour
+Step 3 checks for toxicity, unsupported claims, promises of refunds or legal advice,
+and leakage of system instructions.
+Unsafe drafts are replaced with a fixed fallback and the event is counted in
+llm_errors_total  with error_type=safety_blocked .
+Telemetry hygiene
+Record only metadata (token counts, model, intent, cost, durations). Message bodies
+are excluded by default; if the OpenAI instrumentation captures content, disable it
+with its content-capture setting.
+Never put tokens, keys or the access key into attributes, logs or exceptions.
+Network and transport
+HTTPS only; HSTS on the public host; CORS restricted to the app origin.
+Per-IP rate limit of about 20 requests per minute on /chat ; global concurrency cap to
+protect spend.
+Threat Impact Likelihood Control
+Cross-site attacks
+(XSS, CSRF)
+Token theft Low Render replies as text
+only, strict CSP, Bearer
+header instead of cookies
+2 / 3
+--- Page 3 ---
+Cost protection
+Set max_tokens  on every call, a 1,000 character input cap and an OpenAI budget alert.
+The Grafana cost alert (above USD 0.01 per minute) acts as a second line of defence.
+Incident response
+1. If cost spikes unexpectedly, set DEMO_MODE=false , rotate APP_ACCESS_KEY  and
+revoke the OpenAI project key.
+2. Check the trace list for the offending trace IDs and source IP in the host logs.
+3. Rotate the Grafana OTLP token if it may have leaked.
+4. After the event, revoke all demo credentials and delete the Slack or Discord webhook.
+Pre-demo security checklist
+No secrets in the repository or its history
+OpenAI budget cap set and tested
+Rate limiting verified with a quick burst test
+Message content absent from traces (spot-check one trace)
+DEMO_MODE  on only for the presentation
+Grafana shared with Viewer role only
+3 / 3

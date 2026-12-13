@@ -1,0 +1,56 @@
+--- Page 1 ---
+AI Triage Agent - UI/UX Flow
+Dec 9, 2026  ·  sarers
+The interface is one page with a chat area and a collapsible demo-control panel, plus links
+out to the Grafana dashboard for the presenter.
+Screen map
+Primary journey: send a message
+1. User opens the page and enters the access key (stored in memory for the session
+only).
+2. User types a question and presses Send; the button disables and a typing indicator
+appears.
+3. The UI shows three progress chips in order: Classifying, Drafting, Checking.
+4. The reply appears with an intent badge (billing, tech support or spam) and a safety
+badge (passed or replaced).
+5. A small footer shows latency, tokens, estimated cost and a link to the trace in Grafana.
+Demo journey: trigger an alert
+1. Presenter opens the demo panel and enables Latency with a value of 4000 ms.
+2. Presenter sends two or three messages; the chat shows slower step chips.
+Screen Purpose Key elements
+Access gate Stops casual public use of the
+paid API key
+Access key field, Continue button
+Chat Main experience Message list, input box, send
+button, intent badge, safety badge,
+cost chip
+Demo controls
+(side panel)
+Lets the presenter force
+failures
+Latency toggle and slider, error
+toggle, reset, Open Grafana
+dashboard link, Open last trace link
+1 / 2
+--- Page 2 ---
+3. Grafana latency alert moves to Pending, then Firing; Slack or Discord receives the
+message.
+4. Presenter clicks Reset; latency returns to normal.
+States and edge cases
+Design notes
+Dark theme with high contrast so dashboards and chat read well on a projector.
+Mobile-friendly single column; demo panel becomes a bottom drawer.
+Keyboard: Enter sends, Shift+Enter adds a new line; all controls have visible focus
+states and labels.
+Copy is short and plain; no jargon in user-facing text.
+State UI behaviour
+Empty input Send disabled
+Loading Step chips animate; input locked
+Spam intent Short canned reply; badge shows Spam; no draft
+shown
+Safety blocked Fallback reply with an amber Replaced by safety
+check badge
+Upstream error Red inline message with a Retry button; error
+recorded in telemetry
+Invalid access key Return to the gate with an inline error
+Rate limited Message asks the user to wait N seconds
+2 / 2

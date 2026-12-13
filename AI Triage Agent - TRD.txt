@@ -1,0 +1,124 @@
+--- Page 1 ---
+AI Triage Agent - TRD
+Dec 9, 2026  ·  sarers
+A FastAPI service runs three sequential OpenAI calls per request, wraps each in an
+OpenTelemetry span, and exports traces and metrics over OTLP to Grafana Cloud.
+Architecture
+1. Browser UI sends POST /chat  to the FastAPI service.
+2. FastAPI opens a root span, then runs classify_intent , generate_response  and
+check_safety  in order, each as a child span.
+3. Each step calls the OpenAI API (gpt-4o-mini) and records tokens, latency and
+estimated cost.
+4. The OTel SDK batches traces and metrics and exports them over OTLP/HTTP to
+Grafana Cloud (Tempo for traces, Mimir/Prometheus for metrics).
+5. Grafana dashboards and alert rules query that data and notify Slack or Discord.
+Tech stack
+Layer Choice Reason
+API FastAPI (Python 3.11), Uvicorn Fastest to build, async
+support
+LLM OpenAI gpt-4o-mini Cheap, easy to
+instrument
+Telemetry OpenTelemetry Python SDK, OTLP/HTTP
+exporter
+Vendor-neutral
+Auto-
+instrumentation
+opentelemetry-instrumentation-
+fastapi , opentelemetry-
+instrumentation-openai
+Zero-effort HTTP and
+LLM spans
+Backend Grafana Cloud free tier (Tempo, Mimir,
+Alerting)
+No local Docker setup
+Frontend Single static HTML page with vanilla JS No build step
+1 / 4
+--- Page 2 ---
+Pipeline design
+If step 3 returns unsafe, the service returns a fixed fallback reply and sets span attribute
+safety.blocked=true . If step 1 returns spam, steps 2 and 3 are skipped.
+API specification
+Layer Choice Reason
+Hosting Local run or a free container host
+(Render, Fly.io)
+Public URL for judges,
+optional
+Step Span name Input Output Model settings
+1 span.classify_intent User
+message
+JSON: intent,
+confidence
+temperature 0, max
+30 tokens
+2 span.generate_response Message,
+intent
+Draft reply temperature 0.4,
+max 250 tokens
+3 span.check_safety Draft reply JSON: safe
+(bool), reason
+temperature 0, max
+60 tokens
+Endpoint Method Purpose
+/chat POST Body: message . Returns intent , reply , safe ,
+trace_id , cost_usd
+/demo/latency POST Body: ms , enabled . Adds artificial delay to
+generate_response
+/demo/error POST Body: enabled . Forces a simulated failure in a
+chosen step
+/healthz GET Liveness check
+2 / 4
+--- Page 3 ---
+Telemetry design
+Span attributes on every step: llm.model , llm.input_tokens , llm.output_tokens ,
+llm.cost_usd , app.intent , safety.blocked . Set the resource attribute
+service.name=ai-triage-agent .
+Configuration
+Metric Type Unit Attributes Definition
+llm_estimated_cost_usd Counter USD step, model (input_tokens x
+0.15 +
+output_tokens x
+0.60) / 1,000,000
+llm_total_tokens Counter tokens step, model,
+direction
+(input/output)
+Token usage from
+the OpenAI
+response
+llm_step_latency_ms Histogram ms step, model Wall time of each
+step
+llm_errors_total Counter count step, error_type Failed calls and
+demo-injected
+errors
+Variable Purpose
+OPENAI_API_KEY OpenAI credential
+OTEL_EXPORTER_OTLP_ENDPOINT Grafana Cloud OTLP gateway URL
+OTEL_EXPORTER_OTLP_HEADERS Authorization=Basic <base64
+instanceId:token>
+OTEL_SERVICE_NAME ai-triage-agent
+DEMO_MODE Enables the /demo/*  endpoints
+APP_ACCESS_KEY Shared key protecting /chat  and /demo/*
+3 / 4
+--- Page 4 ---
+Non-functional requirements
+Latency: p95 under 6 seconds end to end in normal mode.
+Reliability: telemetry export failures must never fail a user request.
+Timeouts: 10 seconds per OpenAI call, one retry on 429 or 5xx.
+Cost: estimated under USD 0.001 per request; telemetry volume stays inside Grafana
+Cloud free-tier limits (confirm current limits on the Grafana pricing page).
+Portability: standard OTLP so the backend can be swapped without code changes.
+Grafana dashboard and alerts
+Panel Type Query basis
+Total inference cost today Stat Sum of llm_estimated_cost_usd
+Average latency per step Time series llm_step_latency_ms  grouped by step
+Tokens, input vs output Bar chart llm_total_tokens  grouped by direction
+Trace waterfall Traces (Tempo) service.name=ai-triage-agent
+Alert Condition Notification
+Cost spike Rate of llm_estimated_cost_usd  above USD
+0.01 per minute for 1 minute
+Slack or Discord
+webhook
+Slow
+generation
+generate_response  latency above 3000 ms Slack or Discord
+webhook
+4 / 4

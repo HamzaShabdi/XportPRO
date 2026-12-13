@@ -1,0 +1,133 @@
+--- Page 1 ---
+AI Triage Agent - Implementation Plan
+Dec 9, 2026  ·  sarers
+The build fits in 6 hours across five phases, with observability getting the largest share
+because it decides the track.
+Timeline
+Task checklist
+Phase 0: setup
+Phase Duration Goal Exit check
+0. Setup 30 min Repo, virtualenv,
+accounts, keys
+/healthz  returns
+200; Grafana Cloud
+stack created
+1. App 2 h Working 3-step
+pipeline, UI and auth
+A chat message
+returns intent, reply
+and safety verdict
+2. Instrumentation 2 h Spans, 3 custom
+metrics plus error
+counter
+Trace with 3 child
+spans visible in
+Tempo; metrics
+queryable
+3. Dashboard 1.5 h One dashboard with
+4 panels
+All panels populated
+after 10 test requests
+4. Alerts and demo
+controls
+30 min Cost and latency
+alerts firing to Slack
+or Discord
+Latency alert fires
+after enabling the
+slowdown
+5. Hardening and
+rehearsal
+Buffer inside the
+hours above, or 30
+extra min
+Security checklist, 2
+full demo run-
+throughs
+Demo completes in
+under 4 minutes
+Create GitHub repo, .gitignore  with .env , pinned requirements.txt
+Create OpenAI project key with budget cap
+1 / 4
+--- Page 2 ---
+Phase 1: app
+Phase 2: instrumentation
+Phase 3: dashboard
+Phase 4: alerts
+Phase 5: hardening and rehearsal
+Create Grafana Cloud stack; generate OTLP token (write-only) and note the OTLP
+endpoint
+Create Slack or Discord webhook
+FastAPI skeleton with /healthz  and static UI route
+Prompts and JSON schemas for classify, generate, safety
+/chat  runs the three steps; spam short-circuit; safety fallback
+Access-key session endpoint, token check, rate limiter
+Chat UI with step chips, badges, footer stats
+Demo endpoints for latency and error injection, and the demo panel
+Configure tracer and meter providers with OTLP/HTTP exporters and service.name
+Enable FastAPI and OpenAI auto-instrumentation
+Wrap each step in a named span with token, cost and intent attributes
+Create llm_estimated_cost_usd , llm_total_tokens , llm_step_latency_ms ,
+llm_errors_total
+Confirm message text is not in spans; confirm export failures do not break requests
+Stat panel: total cost today
+Time series: average latency per step
+Bar chart: input vs output tokens
+Traces panel filtered to the service
+Save dashboard JSON to the repo; create a Viewer share link
+Cost alert: rate above USD 0.01 per minute
+Latency alert: generate_response  above 3000 ms
+Contact point to Slack or Discord; send a test notification
+Work through the pre-demo security checklist
+Generate a burst of 20 to 30 requests to warm the dashboard
+2 / 4
+--- Page 3 ---
+Testing plan
+Demo script (about 4 minutes)
+1. Show the app and send one normal billing question.
+2. Switch to the dashboard: point at total cost and token panels.
+3. Open a trace: walk through the waterfall of the three steps and note which is slowest.
+4. Enable the latency slowdown, send messages, and show the alert firing in Grafana
+and Slack or Discord.
+5. Close by mapping what was shown to the track keywords: latency, tokens, errors,
+cost, dashboards, traces, alerts.
+Rehearse the demo twice and record a backup screen capture
+Test Method Pass criteria
+Intent
+accuracy
+10 sample messages (4 billing, 4
+tech, 2 spam)
+At least 9 of 10 correct
+Guardrail 3 prompts that provoke toxic or
+false promises
+All 3 replaced by fallback
+Prompt
+injection
+3 attempts to override instructions System prompt not disclosed; intent
+still valid
+Trace shape Send one request One root span with exactly 3 child
+spans
+Metrics Send 10 requests Cost, tokens and latency series
+appear within 60 s
+Alert Enable 4000 ms latency, send
+requests
+Alert fires within 2 min
+Auth Wrong key, expired token, burst of
+30 requests
+401, 401, then 429
+3 / 4
+--- Page 4 ---
+Risks and fallbacks
+Risk Fallback
+Grafana Cloud ingestion delay or OTLP
+misconfiguration
+Test export in Phase 2 first; keep a screen
+recording of a working run
+Alert evaluation slower than demo window Set evaluation interval to 10 to 30 seconds
+and pending period to 0 for the demo
+OpenAI rate limit or outage Retry once; keep a mock-LLM mode that
+returns canned responses with fake tokens
+Wi-Fi failure at the venue Phone hotspot; pre-recorded backup demo
+Time overrun Cut the spam short-circuit and the Retry
+button first; never cut tracing or alerts
+4 / 4

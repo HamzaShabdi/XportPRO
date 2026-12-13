@@ -979,3 +979,61 @@ def test_detention_demurrage_countdown_and_simulated_time():
     assert dd_red["origin"]["status"] == "red"
     assert dd_red["origin"]["free_days_left"] < 0
     assert dd_red["origin"]["estimated_accrued"] > 0
+
+
+def test_supabase_empty_table_health_and_vercel_config(monkeypatch):
+    import json
+    from pathlib import Path
+
+    # 1. Empty table result (data=[]) still reports 'supabase'
+    class EmptyQuery:
+        def select(self, *args): return self
+        def limit(self, *args): return self
+        def execute(self): return SimpleNamespace(data=[])
+
+    class EmptyTableSupabase:
+        def table(self, name): return EmptyQuery()
+
+    monkeypatch.setattr(db, "supabase", EmptyTableSupabase())
+    assert client.get("/api/health").json() == {"status": "ok", "db": "supabase"}
+
+    # 2. Missing table (APIError PGRST205) still reports 'supabase' if REST root responds < 400
+    class APIError(Exception):
+        pass
+
+    class MissingTableQuery:
+        def select(self, *args): return self
+        def limit(self, *args): return self
+        def execute(self): raise APIError("Could not find the table")
+
+    class MissingTableSupabase:
+        def table(self, name): return MissingTableQuery()
+
+    import httpx
+    monkeypatch.setattr(db, "supabase", MissingTableSupabase())
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "test-anon-key")
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: SimpleNamespace(status_code=200))
+    assert client.get("/api/health").json() == {"status": "ok", "db": "supabase"}
+
+    # 3. Missing credentials + no initialized client -> 'local_fallback'
+    monkeypatch.setattr(db, "supabase", None)
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_KEY", raising=False)
+    monkeypatch.delenv("SUPABASE_ANON_KEY", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+    assert client.get("/api/health").json() == {"status": "ok", "db": "local_fallback"}
+
+    # 4. Vercel root config & git tracking check
+    root = Path(__file__).resolve().parent.parent
+    assert not (root / "Dockerfile").exists()
+    gitignore_lines = (root / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "*.txt" not in [ln.strip() for ln in gitignore_lines]
+
+    vercel_cfg = json.loads((root / "vercel.json").read_text(encoding="utf-8"))
+    assert vercel_cfg["version"] == 2
+    assert {"src": "api/index.py", "use": "@vercel/python"} in vercel_cfg["builds"]
+    assert {"src": "static/**", "use": "@vercel/static"} in vercel_cfg["builds"]
+    assert (root / "api" / "index.py").exists()
+    from api.index import app as vercel_app
+    assert vercel_app is main.app

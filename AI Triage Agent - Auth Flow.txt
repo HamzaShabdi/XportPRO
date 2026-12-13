@@ -1,0 +1,73 @@
+--- Page 1 ---
+AI Triage Agent - Auth Flow
+Dec 9, 2026  ·  sarers
+The app has no user accounts in v1; a shared access key protects the paid API, and each
+machine-to-machine link uses its own scoped credential. This keeps auth under 30
+minutes of work and still blocks public abuse of the OpenAI key.
+Actors and credentials
+Login flow
+1. User opens the page; the UI shows the access gate.
+2. User enters the access key; the browser sends POST /auth/session  over HTTPS.
+3. Server compares the key to APP_ACCESS_KEY  using a constant-time comparison.
+4. On success the server returns a signed token (HMAC-SHA256 JWT) with exp  of 60
+minutes and a scope  of chat  (or chat demo  when DEMO_MODE  is on).
+5. The browser holds the token in memory and sends it as Authorization: Bearer
+<token>  on every call.
+Link Credential Where it lives Rotation
+Browser to
+FastAPI
+Short-lived session token
+issued after the access key is
+accepted
+Browser memory
+(never localStorage)
+Expires after
+60 minutes
+Presenter to
+/demo/*
+Same session token plus
+DEMO_MODE=true  on the
+server
+Server env Turn off after
+the demo
+FastAPI to
+OpenAI
+OPENAI_API_KEY Server env or host
+secret store
+Rotate after
+the event
+FastAPI to
+Grafana Cloud
+OTLP token with write-only
+scope
+Server env or host
+secret store
+Rotate after
+the event
+Grafana to Slack
+or Discord
+Webhook URL Grafana contact point Revoke after
+the event
+1 / 2
+--- Page 2 ---
+6. On failure the server returns 401 with a generic message and increments a per-IP
+failure counter.
+Request authorization
+Session handling
+Tokens are stateless and expire; there is no refresh. An expired token sends the user
+back to the gate.
+The token is never written to logs, spans or metric attributes.
+Logout simply discards the token in memory.
+Grafana access
+Judges view dashboards through a read-only Grafana Viewer invite or a public
+snapshot link of the dashboard; do not share admin credentials.
+The OTLP write token cannot read data, so a leaked token cannot expose telemetry.
+Upgrade path
+If the app moves beyond the hackathon: add OAuth/OIDC sign-in (Google or GitHub), per-
+user rate limits and per-user cost attribution through a user.id  hash attribute on spans.
+Endpoint Requirement Failure response
+/healthz None n/a
+/auth/session Valid access key; max 5 attempts per minute per IP 401 or 429
+/chat Valid token with scope chat 401
+/demo/* Valid token with scope demo  and DEMO_MODE=true 403
+2 / 2
